@@ -664,6 +664,10 @@ void enter_region_edit()
     sync_transport();
 #ifdef ARR_USE_ENCODER
     if (s_regionGroup && indev_encoderTop) {
+        /* Not armed while the handle is focused: lv_group_focus_obj() first
+         * drops edit mode, and the FOCUSED that sends would read as the knob
+         * leaving a region already being turned. */
+        s_regionArmed = false;
         lv_indev_set_group(indev_encoderTop, s_regionGroup);
         lv_group_focus_obj(s_regionHandle);
         lv_group_set_editing(s_regionGroup, true);
@@ -1021,6 +1025,8 @@ void edit_cb(lv_event_t*)
 {
     auto* se = engine();
     if (!se || s_overlay || s_merging) return;
+    /* The menu takes the knob: a region being turned is done first. */
+    leave_region_edit();
     bool region = false, block = false, tracked = false, stale = false, seqBlock = false, paste = false;
     uint32_t a = 0, b = 0;
     {
