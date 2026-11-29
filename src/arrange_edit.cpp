@@ -1022,6 +1022,17 @@ void edit_cb(lv_event_t*)
     if (region) std::snprintf(title, sizeof(title), "Edit   (loop region: bars %u - %u)", (unsigned)(a + 1), (unsigned)b);
     else        std::snprintf(title, sizeof(title), "Edit   (no loop region)");
     overlay_list(title);
+    /* The tools a player reaches for most come first: the cut, then the loop
+     * region, so the encoder lands on them without scrolling. */
+    if (tracked) {
+        char cut[48];
+        std::snprintf(cut, sizeof(cut), LV_SYMBOL_CUT " Cut track %d at bar %u", s_selTrack + 1,
+                      (unsigned)playhead_bar() + 1);
+        overlay_item(cut, cut_cb, nullptr);
+    }
+    overlay_item(region ? "Move the loop region  (L, click, R)" : "Set a loop region  (L, click, R)", region_set_cb, nullptr);
+    if (block) overlay_item("Loop region = the selected block", region_block_cb, nullptr);
+    if (region) overlay_item(LV_SYMBOL_TRASH " Clear the loop region", region_clear_cb, nullptr);
     /* What was just done, back or again, before anything new. */
     if (const uint32_t n = se->undoSteps()) {
         char buf[48];
@@ -1033,10 +1044,9 @@ void edit_cb(lv_event_t*)
         std::snprintf(buf, sizeof(buf), LV_SYMBOL_RIGHT " Redo   (%u)", (unsigned)n);
         overlay_item(buf, [](lv_event_t*) { undo_redo(false); }, nullptr);
     }
-    /* First, because it is the one row here that puts something on a track:
-     * it was the "+ ADD" key before the export's row gave that slot to EDIT
-     * and BOUNCE. A track is normally filled by recording into it; this is
-     * for a clip the project already has. */
+    /* Adding a clip was the "+ ADD" key before the export's row gave that
+     * slot to EDIT and BOUNCE. A track is normally filled by recording into
+     * it; this is for a clip the project already has. */
     /* Not a note editor -- the screen is too small for one -- but the take
      * again, round the block until it is right: the first pass replaces it,
      * the next ones are dubbed in, and EDIT held undoes a pass gone wrong. */
@@ -1046,14 +1056,6 @@ void edit_cb(lv_event_t*)
     overlay_item(LV_SYMBOL_PLUS " New element here", element_new_cb, nullptr);
     overlay_item(LV_SYMBOL_LIST " Element from library ...", element_library_cb, nullptr);
     if (stale) overlay_item(LV_SYMBOL_REFRESH " Rebake now", element_rebake_cb, nullptr);
-    if (tracked) {
-        char cut[48];
-        std::snprintf(cut, sizeof(cut), LV_SYMBOL_CUT " Cut track %d at bar %u", s_selTrack + 1,
-                      (unsigned)playhead_bar() + 1);
-        overlay_item(cut, cut_cb, nullptr);
-    }
-    overlay_item(region ? "Move the loop region  (L, click, R)" : "Set a loop region  (L, click, R)", region_set_cb, nullptr);
-    if (block) overlay_item("Loop region = the selected block", region_block_cb, nullptr);
     if (region) {
         overlay_item(LV_SYMBOL_COPY " Copy the region", region_copy_cb, nullptr);
         overlay_item(LV_SYMBOL_LIST " Make element from region", element_region_cb, nullptr);
@@ -1071,7 +1073,6 @@ void edit_cb(lv_event_t*)
     }
     overlay_item(LV_SYMBOL_SHUFFLE " Merge tracks ...", merge_tracks_cb, nullptr);
     overlay_item(LV_SYMBOL_SHUFFLE " Merge all tracks into one", merge_all_cb, nullptr);
-    if (region) overlay_item(LV_SYMBOL_TRASH " Clear the loop region", region_clear_cb, nullptr);
     overlay_item("Song length ...", [](lv_event_t* e) { close_overlay(); length_cb(e); }, nullptr);
     overlay_item(LV_SYMBOL_CLOSE " Cancel", cancel_cb, nullptr);
 }
