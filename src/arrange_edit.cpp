@@ -619,13 +619,17 @@ void region_cb(lv_event_t* e)
     {
         std::lock_guard<std::recursive_mutex> l(se->songMutex());
         auto& song = se->song();
+        /* An end turned into the other pushes it along, a bar apart, so each
+         * end reaches any bar in one pass whatever the region was before. */
         if (s_regionEdit == RegionEdit::Start) {
-            const int64_t v = std::max<int64_t>(0, std::min<int64_t>((int64_t)song.loopEnd - 1, (int64_t)song.loopStart + d));
+            const int64_t v = std::max<int64_t>(0, std::min<int64_t>(kMaxLength - 1, (int64_t)song.loopStart + d));
             song.loopStart = (uint32_t)v;
+            if (song.loopEnd <= song.loopStart) song.loopEnd = song.loopStart + 1;
             at = song.loopStart;
         } else {
-            const int64_t v = std::max<int64_t>((int64_t)song.loopStart + 1, std::min<int64_t>(kMaxLength, (int64_t)song.loopEnd + d));
+            const int64_t v = std::max<int64_t>(1, std::min<int64_t>(kMaxLength, (int64_t)song.loopEnd + d));
             song.loopEnd = (uint32_t)v;
+            if (song.loopStart >= song.loopEnd) song.loopStart = song.loopEnd - 1;
             at = song.loopEnd;
         }
     }
@@ -638,8 +642,10 @@ void region_cb(lv_event_t* e)
 }
 
 /// Into turning the region, from where it is -- or, with none yet, four
-/// bars from the selected block (or the top).
-static void enter_region_edit()
+/// bars from the selected block (or the top). Every way of setting a region
+/// ends here, so it is looped and its ends are turned the same way however
+/// it was made.
+void enter_region_edit()
 {
     auto* se = engine();
     if (!se) return;
@@ -651,9 +657,11 @@ static void enter_region_edit()
             song.loopStart = s_selIndex >= 0 && s_selIndex < (int)cs.size() ? cs[s_selIndex].bar : 0;
             song.loopEnd = song.loopStart + 4;
         }
+        song.loop = true;
     }
     s_regionEdit = RegionEdit::Start;
     region_changed();
+    sync_transport();
 #ifdef ARR_USE_ENCODER
     if (s_regionGroup && indev_encoderTop) {
         lv_indev_set_group(indev_encoderTop, s_regionGroup);
@@ -675,6 +683,16 @@ static void leave_region_edit()
 #endif
     rebuild_timeline();
     update_info();
+    /* The status line still says "turn ... click for done": it says the result. */
+    if (auto* se = engine()) {
+        uint32_t a = 0, b = 0;
+        {
+            std::lock_guard<std::recursive_mutex> l(se->songMutex());
+            a = se->song().loopStart;
+            b = se->song().loopEnd;
+        }
+        if (b > a) note_fmt("Looping bars %u - %u.", (unsigned)a + 1, (unsigned)b);
+    }
 }
 
 /// Before an edit by bars: a seq track still looping over the whole song
@@ -851,6 +869,7 @@ static void region_block_cb(lv_event_t*)
         song.loopStart = cs[s_selIndex].bar;
         song.loopEnd = cs[s_selIndex].bar + cs[s_selIndex].bars;
     });
+    enter_region_edit();
 }
 
 static void region_set_cb(lv_event_t*)
@@ -976,6 +995,8 @@ static void undo_redo(bool back)
     auto* se = engine();
     close_overlay();
     if (!se) return;
+    /* The region being turned may be the step undone: its ends go with it. */
+    leave_region_edit();
     if (back ? se->undo() : se->redo()) {
         select(s_selTrack, -1);
         note(back ? "Undone." : "Redone.");
@@ -1030,7 +1051,7 @@ void edit_cb(lv_event_t*)
                       (unsigned)playhead_bar() + 1);
         overlay_item(cut, cut_cb, nullptr);
     }
-    overlay_item(region ? "Move the loop region  (L, click, R)" : "Set a loop region  (L, click, R)", region_set_cb, nullptr);
+    overlay_item(region ? "Adjust the loop region  (L, click, R)" : "Set a loop region  (L, click, R)", region_set_cb, nullptr);
     if (block) overlay_item("Loop region = the selected block", region_block_cb, nullptr);
     if (region) overlay_item(LV_SYMBOL_TRASH " Clear the loop region", region_clear_cb, nullptr);
     /* What was just done, back or again, before anything new. */
