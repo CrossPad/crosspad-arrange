@@ -392,6 +392,7 @@ void add_cb(lv_event_t*);
 void fill_clips();
 void length_cb(lv_event_t*);
 void region_cb(lv_event_t* e);
+void enter_region_edit();
 uint32_t playhead_bar();
 void edit_cb(lv_event_t*);
 void edit_hold_cb(lv_event_t*);

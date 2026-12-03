@@ -443,8 +443,9 @@ static void ruler_cb(lv_event_t* e)
             song.loop = true;
         }
         se->commit();
-        /* Next turn of the loop: the rebuild deletes the ruler whose event this is. */
-        lv_async_call([](void*) { rebuild_timeline(); sync_transport(); update_info(); }, nullptr);
+        /* Next turn of the loop: the rebuild deletes the ruler whose event this
+         * is. Then its ends are turned like a region made from EDIT. */
+        lv_async_call([](void*) { enter_region_edit(); }, nullptr);
         note_fmt("Looping bars %u - %u.", (unsigned)a + 1, (unsigned)b);
         return;
     }
