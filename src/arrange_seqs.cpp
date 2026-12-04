@@ -337,7 +337,7 @@ void edit_turn(int d)
 {
     if (!used(s_sel)) return;
     const int k = s_sel;
-    char b[16];
+    char b[32];
     switch (s_ef) {
         case 1: {
             const int bars = std::max(1, std::min<int>(SongSeq::kMaxBars, M.seqs[k].bars + d));
@@ -491,7 +491,7 @@ void key_cb(lv_event_t* e)
                 for (int i = 1; i <= kSlots && to < 0; ++i) if (!used((from + i) % kSlots)) to = (from + i) % kSlots;
                 if (to < 0) { popup("NO FREE SLOT", "16 / 16"); break; }
                 change([&](AudioSong& s, uint32_t spb) { s.seqCopy(from, to, spb); });
-                char b[16];
+                char b[32];
                 std::snprintf(b, sizeof b, "%d -> %d", from + 1, to + 1);
                 popup("DUPLICATED", b);
                 s_sel = to;
@@ -572,7 +572,7 @@ void pad(int k, bool down)
         }
         const int from = s_held;
         change([&](AudioSong& s, uint32_t spb) { s.seqCopy(from, k, spb); });
-        char b[16];
+        char b[32];
         std::snprintf(b, sizeof b, "%d -> %d", from + 1, k + 1);
         popup("COPIED", b);
         s_copied = true;
@@ -639,7 +639,7 @@ void render_grid()
         if (pl) set_text_fmt(U.tNum[k], LV_SYMBOL_PLAY " %d", k + 1);
         else    set_text_fmt(U.tNum[k], M.hidden[k] ? "%d  +%d" : "%d", k + 1, M.hidden[k]);
         lv_obj_set_style_text_color(U.tNum[k], C(ink), 0);
-        char b[16];
+        char b[32];
         bars_text(b, sizeof b, q.bars);
         lv_label_set_text(U.tBars[k], b);
         lv_obj_set_style_text_color(U.tBars[k], C(ink), 0);
@@ -1137,18 +1137,27 @@ void seqs_open_arrange(int slot)
     auto* se = engine();
     if (!se) return;
     uint32_t start = 0, bars = 0;
+    bool changed = false;
     {
         std::lock_guard<std::recursive_mutex> l(se->songMutex());
         auto& song = se->song();
         if (slot < 0 || slot >= kSlots || !song.seqs[slot].used()) return;
         start = song.seqs[slot].start;
         bars = song.seqs[slot].bars;
-        /* The loop is the whole sequence: a take goes round it, as Arrange's loop. */
-        song.loopStart = start;
-        song.loopEnd = start + bars;
-        song.loop = true;
+        const uint32_t end = start + bars;
+        /* The loop is the whole sequence: a take goes round it, as Arrange's
+         * loop. A region the player drew inside it stays, and an old song's
+         * one sequence -- all of it -- keeps the loop it had. */
+        const bool inside = song.hasRegion() && song.loopStart >= start && song.loopEnd <= end;
+        const bool whole = start == 0 && end >= song.playEnd() && !song.hasRegion();
+        if (!inside && !whole) {
+            song.loopStart = start;
+            song.loopEnd = end;
+            song.loop = true;
+            changed = true;
+        }
     }
-    se->commit();
+    if (changed) se->commit();
     s_seq = slot;
     s_viewStart = start;
     s_viewBars = bars;
