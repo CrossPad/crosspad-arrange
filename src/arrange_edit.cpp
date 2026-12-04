@@ -105,6 +105,7 @@ void paint_tools()
         lv_obj_set_style_border_width(s_tools[t], s_toolMode ? 1 : 0, 0);
         lv_obj_set_style_border_color(s_tools[t], kAccent, 0);
     }
+    seqs_paint_keys();
 }
 
 void enter_tools()
@@ -353,6 +354,11 @@ void block_drag_cb(lv_event_t* e)
         const int32_t dx = p.x - s_drag.start.x, dy = p.y - s_drag.start.y;
         int db = (int)((dx + (dx >= 0 ? s_pxPerBar / 2 : -s_pxPerBar / 2)) / std::max<int32_t>(1, s_pxPerBar));
         db = std::max(db, -s_drag.bar0);
+        /* A sequence's blocks stay in its bars: past them is another's. */
+        if (s_viewBars) {
+            db = std::max(db, (int)s_viewStart - s_drag.bar0);
+            db = std::min(db, (int)(s_viewStart + s_viewBars) - 1 - s_drag.bar0);
+        }
         /* The lane it can land on nearest the finger. */
         const int want = s_drag.track0 + (int)((dy + (dy >= 0 ? pitch / 2 : -pitch / 2)) / pitch);
         int land = s_drag.track0;
@@ -439,6 +445,7 @@ static void leave_region_edit();
 /// (elements_back()); while that is being baked, a click is spent on waiting.
 bool back_handler(lv_obj_t*)
 {
+    if (seqs_shown()) return seqs_back();
     if (elements_ask_back()) return true;
     if (crosspad::elementNav().busy()) return true;
     if (s_overlay) {
@@ -523,7 +530,7 @@ void follow_cb(lv_event_t*)
     auto* se = engine();
     if (!s_follow || !se || !s_timeline) return;
     const double at = se->playing() ? se->positionBars() : (double)crosspad::songTransport().startBar();
-    const int32_t x = (int32_t)(at * s_pxPerBar);
+    const int32_t x = bar_x(at);
     const int32_t view = lv_obj_get_content_width(s_timeline);
     lv_obj_scroll_to_x(s_timeline, x > view / 3 ? x - view / 3 : 0, LV_ANIM_ON);
 }
@@ -635,7 +642,7 @@ void region_cb(lv_event_t* e)
     }
     region_changed();
     /* The end being moved stays on screen. */
-    const int32_t x = (int32_t)at * s_pxPerBar;
+    const int32_t x = bar_x(at);
     const int32_t view = lv_obj_get_content_width(s_timeline);
     const int32_t left = lv_obj_get_scroll_x(s_timeline);
     if (x < left + 10 || x > left + view - 10) lv_obj_scroll_to_x(s_timeline, x > view / 2 ? x - view / 2 : 0, LV_ANIM_OFF);

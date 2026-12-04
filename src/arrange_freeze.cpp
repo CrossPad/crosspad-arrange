@@ -351,7 +351,8 @@ void sound_keeper_cb(lv_timer_t*)
      * screen that popped past it (the kit picker, the seq view) -- so a flag
      * still set would keep the pads off the armed track for good. */
     if (pm.getActivePadLogic() == pm.getBasePadLogic()) s_soundPads = false;
-    const bool padsWanted = want && pitchArmed && s_visible && !crosspad_gui::mode_overlay_is_open();
+    const bool padsWanted = want && pitchArmed && s_visible && !crosspad_gui::mode_overlay_is_open() &&
+                            !seqs_pads_active();
     if (padsWanted && !s_soundPads) {
         pm.pushPadLogic(kSoundLogic);
         s_soundPads = true;

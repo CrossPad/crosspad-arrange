@@ -288,6 +288,11 @@ static lv_timer_t* s_timer = nullptr;
 
 int      s_zoom = 2;                // index into kZoomPx (s_pxPerBar's); kept across visits
 int32_t  s_pxPerBar = kZoomPx[2];
+/// Opened as Song (Song_create): the sequences come up, not the lanes.
+static bool s_openSeqs = false;
+int      s_seq = -1;
+uint32_t s_viewStart = 0;
+uint32_t s_viewBars = 0;
 int      s_selTrack = 0;
 int      s_selIndex = -1;
 bool     s_selQuiet = false;
@@ -827,6 +832,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
 #endif
     s_regionEdit = RegionEdit::None;
     s_toolMode = false;
+    seqs_build_keys(s_root);
     paint_tools();
 
     lv_obj_update_layout(s_root);
@@ -841,6 +847,26 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
 
     s_timer = lv_timer_create(tick_cb, kTickMs, nullptr);
     sound_keeper_start();
+
+    /* Opened as Song: the sequences on the pads. As Arrange: the sequence
+     * last shown in the lanes, or the first one -- an old song's one
+     * sequence is all of it. */
+    if (s_openSeqs) {
+        s_openSeqs = false;
+        seqs_show(1);
+    } else if (auto* se = engine()) {
+        int first = -1;
+        {
+            std::lock_guard<std::recursive_mutex> l(se->songMutex());
+            const auto& song = se->song();
+            if (s_seq >= 0 && !song.seqs[s_seq].used()) s_seq = -1;
+            for (int k = 0; k < crosspad::AudioSong::kSeqSlots && first < 0; ++k)
+                if (song.seqs[k].used()) first = k;
+        }
+        if (s_seq < 0 && first >= 0) s_seq = first;
+        if (s_seq >= 0) seqs_open_arrange(s_seq);
+        else s_viewStart = s_viewBars = 0;
+    }
 
     if (app) {
         app->setOnBack(back_handler);
@@ -902,6 +928,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
 
 void Arrange_destroy(lv_obj_t* root)
 {
+    seqs_destroy();
     if (s_timer) {
         lv_timer_delete(s_timer);
         s_timer = nullptr;
@@ -977,6 +1004,18 @@ void Arrange_destroy(lv_obj_t* root)
 
 // No pad logic of its own: the pads play the kit over the song, or a Pitch
 // track's instrument while one is in it (sound_keeper_cb).
+/* Song: the same screen, opened on the sequences (it replaced the Song app's
+ * scene blocks; the home map's pad 3 and the launcher still name it). One app
+ * runs at a time, so the two share this screen's state. */
+static lv_obj_t* Song_create(lv_obj_t* parent, App* app)
+{
+    s_openSeqs = true;
+    return Arrange_create(parent, app);
+}
+
+REGISTER_APP(Song, nullptr, "song.png",
+             Song_create, Arrange_destroy, nullptr, nullptr, nullptr, 0)
+
 REGISTER_APP(Arrange, nullptr, "arrange.png",
              Arrange_create, Arrange_destroy,
              nullptr, nullptr, nullptr, 0)

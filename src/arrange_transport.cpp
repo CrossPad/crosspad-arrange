@@ -271,7 +271,7 @@ void tick_cb(lv_timer_t*)
          * moves, so a finger scrolling the timeline is not pulled back. */
         static uint32_t shownAt = UINT32_MAX;
         const uint32_t at = crosspad::songTransport().startBar();
-        const int32_t x = (int32_t)at * s_pxPerBar;
+        const int32_t x = bar_x(at);
         set_bg(s_playhead, kHead);
         if (lv_obj_has_flag(s_playhead, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(s_playhead, LV_OBJ_FLAG_HIDDEN);
         if (lv_obj_get_x(s_playhead) != x) lv_obj_set_pos(s_playhead, x, 0);
@@ -287,11 +287,11 @@ void tick_cb(lv_timer_t*)
     }
     const double pos = se->positionBars();
     /* A take past the last block runs off the lanes: they are drawn on. */
-    if ((uint32_t)pos + 2 >= s_drawnBars) {
+    if (!s_viewBars && (uint32_t)pos + 2 >= s_drawnBars) {
         rebuild_timeline();
         if (!s_playhead) return;
     }
-    const int32_t x = (int32_t)(pos * s_pxPerBar);
+    const int32_t x = bar_x(pos);
     /* Red while the pads or an input are being recorded onto the song. */
     set_bg(s_playhead, se->seqTake() != crosspad::SyncTake::None || crosspad::arrangeAudioTake().recording()
                            ? kRec : kHead);
