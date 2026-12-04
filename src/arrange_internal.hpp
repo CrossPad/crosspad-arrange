@@ -280,6 +280,13 @@ extern Block     s_blocks[kMaxBlocks];
 extern int       s_blockCount;
 extern int      s_zoom;
 extern int32_t  s_pxPerBar;
+/// The sequence on screen (AudioSong::seqs): Arrange shows its bars only,
+/// numbered from 1, and loops on them. -1: the whole timeline.
+extern int      s_seq;
+extern uint32_t s_viewStart;   ///< its first bar on the timeline; 0 for the whole
+extern uint32_t s_viewBars;    ///< its bars; 0 for the whole timeline
+/// Where timeline bar @p bar is drawn in the lanes.
+inline int32_t bar_x(double bar) { return (int32_t)((bar - (double)s_viewStart) * s_pxPerBar); }
 extern int      s_selTrack;
 extern int      s_selIndex;
 extern bool     s_selQuiet;   ///< the next selection does not locate the song (a header picked)
@@ -425,6 +432,28 @@ bool player_away();
 void sound_keeper_cb(lv_timer_t*);
 void sound_keeper_start();
 void request_list(Pending what, const char* title);
+
+// Sequences (arrange_seqs.cpp): the song's parts on the pads -- SEQS, EDIT, the
+// SONG planner -- and the keys under a sequence opened in the lanes.
+bool seqs_shown();
+/// Over the lanes: 1 SEQS, 2 the selected sequence's EDIT, 3 the SONG planner.
+void seqs_show(int view);
+void seqs_hide();
+/// Sequence @p slot in the lanes: its bars only, looped (s_seq, s_viewStart, s_viewBars).
+void seqs_open_arrange(int slot);
+/// The power click while a screen of ours is up; false to let the app close.
+bool seqs_back();
+/// The sequence in the lanes as the song has it now; true when it moved or went.
+bool seqs_sync_view();
+void seqs_build_keys(lv_obj_t* parent);
+/// The sequence's keys under the lanes, or a block's tools while they are up.
+void seqs_paint_keys();
+#ifdef ARR_USE_ENCODER
+void seqs_group_add(lv_group_t* g);
+#endif
+/// Our pad logic is pushed: the pads launch sequences, not the armed track.
+bool seqs_pads_active();
+void seqs_destroy();
 
 // Elements (arrange_elements.cpp): arrangements inside the song, one level at a time.
 void elements_build_crumbs(lv_obj_t* parent);

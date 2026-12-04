@@ -338,6 +338,7 @@ static void rebuild_group()
     for (lv_obj_t* k : {s_projBtn, s_mixBtn, s_followBtn, s_editBtn, s_syncBtn, s_quantBtn, s_loopBtn, s_zoomBtn})
         if (k && !lv_obj_has_flag(k, LV_OBJ_FLAG_HIDDEN)) lv_group_add_obj(s_encGroup, k);
     elements_group_add(s_encGroup);
+    seqs_group_add(s_encGroup);
     for (int i = 0; i < s_blockCount; ++i) lv_group_add_obj(s_encGroup, s_blocks[i].obj);
     if (s_seqBlock) lv_group_add_obj(s_encGroup, s_seqBlock);
     for (auto* h : s_heads) {
@@ -392,7 +393,7 @@ static int32_t ruler_bar(lv_event_t* e)
     lv_area_t a;
     lv_obj_get_coords((lv_obj_t*)lv_event_get_target(e), &a);
     const int32_t x = p.x - a.x1;
-    return x < 0 ? -1 : x / s_pxPerBar;
+    return x < 0 ? -1 : x / s_pxPerBar + (int32_t)s_viewStart;
 }
 
 /// A tap on the ruler: the playhead to that bar. Held and dragged: a loop
@@ -412,18 +413,18 @@ static void ruler_cb(lv_event_t* e)
         lv_obj_set_style_bg_color(s_rulerBand, kAccent, 0);
         lv_obj_set_style_bg_opa(s_rulerBand, LV_OPA_50, 0);
         lv_obj_remove_flag(s_rulerBand, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_pos(s_rulerBand, bar * s_pxPerBar, 0);
+        lv_obj_set_pos(s_rulerBand, bar_x(bar), 0);
         lv_obj_set_size(s_rulerBand, s_pxPerBar, kRulerH);
-        note_fmt("Loop region: bar %d", (int)bar + 1);
+        note_fmt("Loop region: bar %d", (int)(bar - s_viewStart) + 1);
         return;
     }
     if (code == LV_EVENT_PRESSING) {
         if (s_rulerFrom < 0 || bar < 0 || bar == s_rulerTo || !s_rulerBand) return;
         s_rulerTo = bar;
         const int32_t a = std::min(s_rulerFrom, s_rulerTo), b = std::max(s_rulerFrom, s_rulerTo) + 1;
-        lv_obj_set_pos(s_rulerBand, a * s_pxPerBar, 0);
+        lv_obj_set_pos(s_rulerBand, bar_x(a), 0);
         lv_obj_set_width(s_rulerBand, (b - a) * s_pxPerBar);
-        note_fmt("Loop region: bars %d - %d", (int)a + 1, (int)b);
+        note_fmt("Loop region: bars %d - %d", (int)(a - s_viewStart) + 1, (int)(b - s_viewStart));
         return;
     }
     if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
@@ -446,11 +447,12 @@ static void ruler_cb(lv_event_t* e)
         /* Next turn of the loop: the rebuild deletes the ruler whose event this
          * is. Then its ends are turned like a region made from EDIT. */
         lv_async_call([](void*) { enter_region_edit(); }, nullptr);
-        note_fmt("Looping bars %u - %u.", (unsigned)a + 1, (unsigned)b);
+        note_fmt("Looping bars %u - %u.", (unsigned)(a - s_viewStart) + 1, (unsigned)(b - s_viewStart));
         return;
     }
     /* CLICKED: a tap -- but not the release of a region just drawn. */
     if (bar < 0) return;
+    if (s_viewBars && (uint32_t)bar >= s_viewStart + s_viewBars) return;
     if (se->playing() && se->seqTake() == crosspad::SyncTake::None && !crosspad::arrangeAudioTake().recording()) {
         se->play((uint32_t)bar);
     } else if (!se->playing()) {
@@ -466,6 +468,9 @@ void rebuild_timeline()
     s_rulerBand = nullptr;
     s_rulerFrom = s_rulerTo = -1;
     drag_forget();
+    /* The sequence on screen where the song has it now: an edit elsewhere
+     * may have moved it, a cleared one is the whole timeline again. */
+    if (seqs_sync_view()) seqs_paint_keys();
     std::lock_guard<std::recursive_mutex> l(se->songMutex());
     /* A seq track holds no audio -- the sequencer plays its scene, its
      * blocks have no file. So a seq track that does hold a file is a bounce
@@ -503,7 +508,10 @@ void rebuild_timeline()
     bars = std::max<uint32_t>(bars, (uint32_t)(view / s_pxPerBar) + 1);
     /* A take running on past the last block: lanes for where it is going. */
     if (se->playing()) bars = std::max<uint32_t>(bars, (uint32_t)se->positionBars() + 16);
-    s_drawnBars = bars;
+    /* A sequence: its own bars, and no more -- what lies past them is the
+     * next sequence's, or its own clips hidden by a shorter length. */
+    if (s_viewBars) bars = s_viewBars;
+    s_drawnBars = s_viewStart + bars;
     s_seqTicksBar = song.seqTicksPerBar();
     /* A tick per bar while they are far enough apart, else per 4; a number
      * wherever there is room for one, on a bar that starts a 4-bar phrase. */
@@ -511,20 +519,20 @@ void rebuild_timeline()
     uint32_t numStep = 4;
     while ((int32_t)numStep * s_pxPerBar < 22) numStep *= 2;
     if (s_pxPerBar >= 24) numStep = 1;
-    for (uint32_t bar = 0; bar < bars; bar += tickStep) {
+    for (uint32_t bar = s_viewStart; bar < s_viewStart + bars; bar += tickStep) {
         lv_obj_t* t = lv_obj_create(s_timeline);
         lv_obj_remove_style_all(t);
-        const bool major = bar % 4 == 0;
+        const bool major = (bar - s_viewStart) % 4 == 0;
         lv_obj_set_size(t, 1, major ? 6 : 3);
         lv_obj_set_style_bg_color(t, kDim, 0);
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-        lv_obj_set_pos(t, (int32_t)bar * s_pxPerBar, kRulerH - (major ? 6 : 3));
-        if (bar % numStep == 0) {
+        lv_obj_set_pos(t, bar_x(bar), kRulerH - (major ? 6 : 3));
+        if ((bar - s_viewStart) % numStep == 0) {
             lv_obj_t* num = lv_label_create(s_timeline);
             lv_obj_set_style_text_font(num, &lv_font_montserrat_10, 0);
             lv_obj_set_style_text_color(num, kDim, 0);
-            set_text_fmt(num, "%u", (unsigned)(bar + 1));
-            lv_obj_set_pos(num, (int32_t)bar * s_pxPerBar + 2, -2);
+            set_text_fmt(num, "%u", (unsigned)(bar - s_viewStart + 1));
+            lv_obj_set_pos(num, bar_x(bar) + 2, -2);
         }
     }
 
@@ -557,7 +565,7 @@ void rebuild_timeline()
              * until it is given blocks (seqBlocksExplicit) -- by a cut, a
              * region copy, or a click on it, which opens the block's keys
              * like any block's (seq_lane_cb). The encoder stops on it. */
-            const uint32_t over = std::max<uint32_t>(end, 1);
+            const uint32_t over = s_viewBars ? s_viewBars : std::max<uint32_t>(end, 1);
             lv_obj_t* o = lv_obj_create(s_timeline);
             lv_obj_remove_style_all(o);
             lv_obj_set_pos(o, 0, y);
@@ -593,10 +601,17 @@ void rebuild_timeline()
         std::vector<const void*> parts;
         for (int i = 0; i < (int)cs.size() && i < perTrack && s_blockCount < kMaxBlocks; ++i) {
             const auto& c = cs[i];
+            /* A sequence on screen: its blocks only, cut at its end. */
+            uint32_t shownBars = c.bars;
+            if (s_viewBars) {
+                const uint32_t viewEnd = s_viewStart + s_viewBars;
+                if (c.bar >= viewEnd || c.bar + c.bars <= s_viewStart) continue;
+                shownBars = std::min(c.bar + c.bars, viewEnd) - c.bar;
+            }
             lv_obj_t* o = lv_obj_create(s_timeline);
             lv_obj_remove_style_all(o);
-            lv_obj_set_pos(o, (int32_t)c.bar * s_pxPerBar, y);
-            lv_obj_set_size(o, std::max<int32_t>(2, (int32_t)c.bars * s_pxPerBar - 1), kLaneH);
+            lv_obj_set_pos(o, bar_x(c.bar), y);
+            lv_obj_set_size(o, std::max<int32_t>(2, (int32_t)shownBars * s_pxPerBar - 1), kLaneH);
             lv_obj_set_style_radius(o, 3, 0);
             /* Coloured as its track: its type's, like the badge (UX 2000 section 7), or the player's. */
             lv_obj_set_style_bg_color(o, track_color(song.tracks[tr]), 0);
@@ -661,7 +676,7 @@ void rebuild_timeline()
 
     /* The end of the song: a line, and what lies past it dimmed -- blocks
      * there are kept but not played. */
-    if (end) {
+    if (end && !s_viewBars) {
         const int32_t h = kRulerH + 2 + lanes * (kLaneH + kLaneGap);
         lv_obj_t* past = lv_obj_create(s_timeline);
         lv_obj_remove_style_all(past);
@@ -684,7 +699,7 @@ void rebuild_timeline()
      * turned lit. */
     if (song.hasRegion()) {
         const int32_t h = kRulerH + 2 + lanes * (kLaneH + kLaneGap);
-        const int32_t x1 = (int32_t)song.loopStart * s_pxPerBar, x2 = (int32_t)song.loopEnd * s_pxPerBar;
+        const int32_t x1 = bar_x(song.loopStart), x2 = bar_x(song.loopEnd);
         auto band = [](int32_t x, int32_t y, int32_t w, int32_t hh, lv_color_t c, lv_opa_t opa) {
             lv_obj_t* o = lv_obj_create(s_timeline);
             lv_obj_remove_style_all(o);

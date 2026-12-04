@@ -1,0 +1,1275 @@
+// Arrange -- the sequences: sixteen parts of the song on the pads (SEQS), a
+// part's settings (EDIT), the song's order (SONG), and the keys under a part
+// opened in the lanes. The design is Steve's "Sequences and Song planner"
+// (UX 2000 after v1.1, 3 Dec 2026): his screens and his behaviour, on the
+// song's own sequences (core AudioSong::seqs) and the song engine's live and
+// song mode (ISongEngine::seqLaunch, seqPlaySong).
+//
+// The pads are a pad logic of ours while one of the three screens is up. Its
+// callbacks run on the pad task: they only queue the press, and the screen's
+// timer acts on it.
+#include "arrange_internal.hpp"
+
+#include "crosspad-gui/components/ui_text_prompt.h"
+
+#include <atomic>
+
+namespace arrange_ui {
+
+namespace {
+
+using crosspad::AudioSong;
+using crosspad::ISongEngine;
+using crosspad::SeqLaunch;
+using crosspad::SeqThen;
+using crosspad::SongEntry;
+using crosspad::SongSeq;
+
+/* Steve's palette and the screen's colours. */
+const uint32_t kPal[SongSeq::kColours] = {0x4FE0B0, 0x4EA6D3, 0xFFC857, 0xFF5C5C, 0xA77BF0, 0xC6FF47};
+constexpr uint32_t BG = 0x16181B, PANEL = 0x20242A, WELL = 0x1B1E22, PRESS = 0x2C3138, TXT = 0xE8EAED,
+                   DIM = 0x7B828B, LIME = 0xC6FF47, MINT = 0x00FF88, AMB = 0xFFC857, RED = 0xFF5C5C,
+                   INK = 0x06120C, EMPTY = 0x3A4048;
+const char* const kLaunchName[4] = {"NOW", "BEAT", "1 BAR", "END"};
+const char* const kThenName[3] = {"LOOP", "NEXT", "STOP"};
+/* Tiles top left to bottom right; pad 0 is bottom left. */
+constexpr int kGrid[16] = {12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3};
+constexpr int kSlots = AudioSong::kSeqSlots;
+constexpr const char* kPadLogic = "ArrangeSeqs";
+constexpr int32_t kKeysY = 154, kKeysH = 42;   // root y: the screen's 194 under the 40 px bar
+constexpr int kRows = 3;
+constexpr uint32_t kTickMs = 40;
+/* LENGTH's taps: the lengths a part usually has. */
+constexpr uint16_t kTapBars[] = {1, 2, 4, 8, 16, 32, 64};
+
+lv_color_t C(uint32_t h) { return lv_color_hex(h); }
+uint32_t blend(uint32_t c, uint32_t b, float a)
+{
+    const int r = (int)(((c >> 16) & 255) * a + ((b >> 16) & 255) * (1 - a));
+    const int g = (int)(((c >> 8) & 255) * a + ((b >> 8) & 255) * (1 - a));
+    const int bl = (int)((c & 255) * a + (b & 255) * (1 - a));
+    return (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)bl;
+}
+
+enum class View : uint8_t { None, Grid, Edit, Song };
+
+/* What the screens draw: the song's sequences and order, copied under its
+ * lock at every change, and where the engine is. */
+struct Model {
+    SongSeq seqs[kSlots];
+    std::vector<SongEntry> order;
+    uint32_t mask[kSlots] = {};
+    int hidden[kSlots] = {};
+};
+
+struct Ui {
+    lv_obj_t* root = nullptr;
+    lv_obj_t* grid = nullptr;
+    lv_obj_t* tile[kSlots] = {};
+    lv_obj_t* tNum[kSlots] = {};
+    lv_obj_t* tBars[kSlots] = {};
+    lv_obj_t* tName[kSlots] = {};
+    lv_obj_t* tNext[kSlots] = {};
+    lv_obj_t* tDot[kSlots][6] = {};
+    lv_obj_t* tProg[kSlots] = {};
+    lv_obj_t* tPlus[kSlots] = {};
+    lv_obj_t* edit = nullptr;
+    lv_obj_t* ef[6] = {};
+    lv_obj_t* efVal[6] = {};
+    lv_obj_t* efTurn[6] = {};
+    lv_obj_t* efSw = nullptr;
+    lv_obj_t* efBadge = nullptr;
+    lv_obj_t* song = nullptr;
+    lv_obj_t* strip = nullptr;
+    lv_obj_t* row[kRows] = {};
+    lv_obj_t* rPad[kRows] = {};
+    lv_obj_t* rName[kRows] = {};
+    lv_obj_t* rPlay[kRows] = {};
+    lv_obj_t* rRep[kRows] = {};
+    lv_obj_t* rProg[kRows] = {};
+    lv_obj_t* sbThumb = nullptr;
+    lv_obj_t* keys = nullptr;
+    lv_obj_t* pop = nullptr;
+    lv_obj_t* popTitle = nullptr;
+    lv_obj_t* popText = nullptr;
+    lv_timer_t* popTimer = nullptr;
+    lv_obj_t* knob = nullptr;
+    lv_group_t* group = nullptr;
+    lv_group_t* groupBefore = nullptr;
+    lv_timer_t* timer = nullptr;
+    /* Under a sequence opened in the lanes. */
+    lv_obj_t* laneKey[4] = {};
+};
+
+Ui U;
+Model M;
+View s_view = View::None;
+int  s_sel = -1;                  // the selected slot
+int  s_ef = 1;                    // EDIT's selected tile
+int  s_rsel = 0, s_rtop = 0;      // the planner's selected and first shown row
+int  s_held = -1;                 // a pad held (hold A + press B copies)
+bool s_copied = false;
+int  s_confirm = -1;              // a slot whose CLEAR / REPLACE waits for a second press
+uint32_t s_confirmAt = 0;
+bool s_fromLanes = false;         // SEQS was opened from a sequence in the lanes
+bool s_padsOn = false;            // our pad logic is pushed
+ISongEngine::SeqState s_st;
+uint32_t s_ledShown[kSlots] = {};
+bool s_ledValid = false;
+
+/* Pad presses from the pad task, for the timer. */
+std::mutex s_padMx;
+std::vector<uint16_t> s_padEvents;   // pad | 0x100 when down
+
+class SeqPads final : public crosspad::IPadLogicHandler {
+public:
+    void onActivate(crosspad::PadManager&) override { s_ledValid = false; }
+    void onDeactivate(crosspad::PadManager&) override {}
+    void onPadPress(crosspad::PadManager&, uint8_t pad, uint8_t) override { put(pad, true); }
+    void onPadRelease(crosspad::PadManager&, uint8_t pad) override { put(pad, false); }
+    void onPadPressure(crosspad::PadManager&, uint8_t, uint8_t) override {}
+private:
+    static void put(uint8_t pad, bool down)
+    {
+        if (pad >= kSlots) return;
+        std::lock_guard<std::mutex> l(s_padMx);
+        if (s_padEvents.size() < 64) s_padEvents.push_back((uint16_t)(pad | (down ? 0x100 : 0)));
+    }
+};
+
+bool used(int k) { return k >= 0 && k < kSlots && M.seqs[k].used(); }
+uint32_t colour_of(int k) { return kPal[M.seqs[k].colour % SongSeq::kColours]; }
+
+void load_model()
+{
+    auto* se = engine();
+    if (!se) return;
+    std::lock_guard<std::recursive_mutex> l(se->songMutex());
+    const AudioSong& s = se->song();
+    for (int k = 0; k < kSlots; ++k) {
+        M.seqs[k] = s.seqs[k];
+        M.mask[k] = s.seqTrackMask(k);
+        M.hidden[k] = s.seqHiddenClips(k);
+    }
+    M.order = s.order;
+    if (!used(s_sel)) {
+        s_sel = -1;
+        for (int k = 0; k < kSlots && s_sel < 0; ++k) if (used(k)) s_sel = k;
+    }
+    if (s_rsel >= (int)M.order.size()) s_rsel = M.order.empty() ? 0 : (int)M.order.size() - 1;
+}
+
+/// An edit of the song's sequences or order, saved and drawn again.
+template <class F>
+void change(F&& f)
+{
+    auto* se = engine();
+    if (!se) return;
+    {
+        std::lock_guard<std::recursive_mutex> l(se->songMutex());
+        f(se->song(), se->framesPerBar());
+    }
+    se->commit();
+    load_model();
+}
+
+void show(lv_obj_t* o, bool on)
+{
+    if (!o) return;
+    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+lv_obj_t* box(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint32_t bg)
+{
+    lv_obj_t* o = lv_obj_create(p);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_radius(o, r, 0);
+    lv_obj_set_style_bg_color(o, C(bg), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    return o;
+}
+
+lv_obj_t* label(lv_obj_t* p, const lv_font_t* f, uint32_t c, const char* t)
+{
+    lv_obj_t* l = lv_label_create(p);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, C(c), 0);
+    lv_label_set_text(l, t ? t : "");
+    return l;
+}
+
+void tap(lv_obj_t* o, lv_event_cb_t cb, intptr_t ud)
+{
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(o, cb, LV_EVENT_CLICKED, (void*)ud);
+}
+
+void ring(lv_obj_t* o, uint32_t c, int w)
+{
+    lv_obj_set_style_border_width(o, w, 0);
+    lv_obj_set_style_border_color(o, C(c), 0);
+}
+
+void bars_text(char* b, size_t n, uint32_t bars) { std::snprintf(b, n, bars == 1 ? "%u bar" : "%u bars", (unsigned)bars); }
+
+void render();
+void render_song(bool keys);
+
+// ── the popup ──────────────────────────────────────────────────────────────
+
+void popup(const char* title, const char* text)
+{
+    if (!U.pop) return;
+    lv_label_set_text(U.popTitle, title);
+    lv_label_set_text(U.popText, text);
+    show(U.pop, true);
+    lv_obj_move_foreground(U.pop);
+    if (U.popTimer) lv_timer_reset(U.popTimer);
+    else {
+        U.popTimer = lv_timer_create([](lv_timer_t*) { show(U.pop, false); U.popTimer = nullptr; }, 1100, nullptr);
+        lv_timer_set_repeat_count(U.popTimer, 1);
+    }
+}
+
+// ── soft keys ──────────────────────────────────────────────────────────────
+
+void key_cb(lv_event_t* e);
+
+void soft_keys(const char* const* text, const uint32_t* fg, int n, int primary)
+{
+    lv_obj_clean(U.keys);
+    const int32_t w = (312 - (n - 1) * 4) / n;
+    for (int i = 0; i < n; ++i) {
+        lv_obj_t* b = box(U.keys, i * (w + 4), 0, w, kKeysH, 6, i == primary ? LIME : PANEL);
+        tap(b, key_cb, i);
+        lv_obj_set_style_bg_color(b, C(i == primary ? 0xB2E63F : PRESS), LV_STATE_PRESSED);
+        const bool small = n > 3 && std::strlen(text[i]) > 7;
+        lv_obj_t* l = label(b, small ? &lv_font_montserrat_10 : &lv_font_montserrat_14,
+                            i == primary ? INK : (fg ? fg[i] : TXT), text[i]);
+        lv_obj_center(l);
+    }
+}
+
+// ── the song's order ───────────────────────────────────────────────────────
+
+uint32_t entry_bars(const SongEntry& e)
+{
+    const SongSeq& q = M.seqs[e.seq % kSlots];
+    return (uint32_t)(q.used() ? q.bars : q.cleared) * std::max<uint32_t>(e.repeat, 1);
+}
+
+uint32_t order_bars()
+{
+    uint32_t n = 0;
+    for (const auto& e : M.order) n += entry_bars(e);
+    return n;
+}
+
+void keep_row_visible()
+{
+    const int n = (int)M.order.size();
+    if (s_rsel < s_rtop) s_rtop = s_rsel;
+    if (s_rsel > s_rtop + kRows - 1) s_rtop = s_rsel - (kRows - 1);
+    s_rtop = std::max(0, std::min(s_rtop, n > kRows ? n - kRows : 0));
+}
+
+/// A pad in the planner: the sequence below the selected row, or one more
+/// time round when it is the selected row's own.
+void song_insert(int k)
+{
+    if (!used(k)) return;
+    if (!M.order.empty() && M.order[s_rsel].seq == k) {
+        change([&](AudioSong& s, uint32_t) {
+            SongEntry& e = s.order[s_rsel];
+            e.repeat = (uint8_t)std::min<int>(e.repeat + 1, SongEntry::kMaxRepeat);
+        });
+        return;
+    }
+    if ((int)M.order.size() >= AudioSong::kMaxEntries) { popup("SONG FULL", "64 parts"); return; }
+    const int at = M.order.empty() ? 0 : s_rsel + 1;
+    change([&](AudioSong& s, uint32_t) { s.orderInsert(at, (uint8_t)k); });
+    s_rsel = at;
+    keep_row_visible();
+}
+
+// ── actions ────────────────────────────────────────────────────────────────
+
+void set_pads(bool on);
+void set_play_hook(bool on);
+
+void launch(int k)
+{
+    if (auto* se = engine()) se->seqLaunch((uint8_t)k);
+}
+
+void play_song_from(int entry)
+{
+    if (auto* se = engine()) se->seqPlaySong(entry, s_sel);
+}
+
+void open_edit()
+{
+    if (!used(s_sel)) return;
+    s_view = View::Edit;
+    s_ef = 1;
+    s_confirm = -1;
+    render();
+}
+
+void name_done(bool ok, const char* text, void* user)
+{
+    const int k = (int)(intptr_t)user;
+    if (!ok) { render(); return; }
+    std::string name = text ? text : "";
+    if (name.empty()) name = "SEQ " + std::to_string(k + 1);
+    if (name.size() > SongSeq::kNameMax) name.resize(SongSeq::kNameMax);
+    change([&](AudioSong& s, uint32_t) { if (s.seqs[k].used()) s.seqs[k].name = name; });
+    render();
+}
+
+/// EDIT's tile @p i turned by @p d.
+void edit_turn(int d)
+{
+    if (!used(s_sel)) return;
+    const int k = s_sel;
+    char b[32];
+    switch (s_ef) {
+        case 1: {
+            const int bars = std::max(1, std::min<int>(SongSeq::kMaxBars, M.seqs[k].bars + d));
+            change([&](AudioSong& s, uint32_t spb) { s.seqSetBars(k, (uint32_t)bars, spb); });
+            std::snprintf(b, sizeof b, "%d", bars);
+            popup("LENGTH", b);
+            break;
+        }
+        case 2:
+            change([&](AudioSong& s, uint32_t) {
+                s.seqs[k].colour = (uint8_t)((s.seqs[k].colour + d + SongSeq::kColours) % SongSeq::kColours);
+            });
+            break;
+        case 3: {
+            const int to = std::max(0, std::min(kSlots - 1, k + d));
+            if (to == k) break;
+            change([&](AudioSong& s, uint32_t) { s.seqSwap(k, to); });
+            s_sel = to;
+            break;
+        }
+        case 4:
+            change([&](AudioSong& s, uint32_t) {
+                s.seqs[k].launch = (SeqLaunch)(((int)s.seqs[k].launch + d + 4) % 4);
+            });
+            break;
+        case 5:
+            change([&](AudioSong& s, uint32_t) { s.seqs[k].then = (SeqThen)(((int)s.seqs[k].then + d + 3) % 3); });
+            break;
+        default: return;
+    }
+    render();
+}
+
+void tile_cb(lv_event_t* e)
+{
+    const int k = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!used(k)) {
+        /* An empty slot tapped: as its pad, a new sequence that does not play. */
+        change([&](AudioSong& s, uint32_t) { s.seqCreate(k); });
+        s_sel = k;
+        render();
+        return;
+    }
+    if (s_sel == k) { seqs_open_arrange(k); return; }   // a second tap: OPEN
+    s_sel = k;
+    render();
+}
+
+void ef_cb(lv_event_t* e)
+{
+    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!used(s_sel)) return;
+    if (i == s_ef) {
+        /* Tapped again: NAME types, COLOR takes the swatch under the finger,
+         * the others step on -- the encoder is not the only way in. */
+        switch (i) {
+            case 0:
+                crosspad_gui::ui_text_prompt("NAME", M.seqs[s_sel].name.c_str(), 0, SongSeq::kNameMax, name_done,
+                                             (void*)(intptr_t)s_sel);
+                return;
+            case 1: {
+                const uint16_t now = M.seqs[s_sel].bars;
+                uint16_t next = kTapBars[0];
+                for (uint16_t v : kTapBars) if (v > now) { next = v; break; }
+                edit_turn((int)next - (int)now);
+                return;
+            }
+            case 2: {
+                lv_indev_t* in = lv_indev_active();
+                if (!in) return;
+                lv_point_t p;
+                lv_indev_get_point(in, &p);
+                lv_area_t a;
+                lv_obj_get_coords(U.efSw, &a);
+                const int c = (p.x - a.x1) / 18;
+                if (c >= 0 && c < SongSeq::kColours) {
+                    const int k = s_sel;
+                    change([&](AudioSong& s, uint32_t) { s.seqs[k].colour = (uint8_t)c; });
+                }
+                render();
+                return;
+            }
+            default: edit_turn(1); return;
+        }
+    }
+    s_ef = i;
+    render();
+}
+
+void row_cb(lv_event_t* e)
+{
+    s_rsel = s_rtop + (int)(intptr_t)lv_event_get_user_data(e);
+    render();
+}
+
+void rep_cb(lv_event_t* e)
+{
+    const int i = s_rtop + (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= (int)M.order.size()) return;
+    s_rsel = i;
+    change([&](AudioSong& s, uint32_t) {
+        SongEntry& en = s.order[i];
+        en.repeat = en.repeat >= SongEntry::kMaxRepeat ? 1 : (uint8_t)(en.repeat + 1);
+    });
+    lv_event_stop_bubbling(e);
+    render();
+}
+
+/// A tap on the strip: that entry selected, and played from while playing.
+void strip_cb(lv_event_t*)
+{
+    lv_indev_t* in = lv_indev_active();
+    const uint32_t total = order_bars();
+    if (!in || !total) return;
+    lv_point_t p;
+    lv_indev_get_point(in, &p);
+    lv_area_t a;
+    lv_obj_get_coords(U.strip, &a);
+    const float bar = (float)(p.x - a.x1) * (float)total / (float)lv_area_get_width(&a);
+    uint32_t acc = 0;
+    for (int i = 0; i < (int)M.order.size(); ++i) {
+        acc += entry_bars(M.order[i]);
+        if (bar < (float)acc) { s_rsel = i; break; }
+    }
+    keep_row_visible();
+    if (s_st.playing && s_st.mode == 2) play_song_from(s_rsel);
+    render();
+}
+
+void key_cb(lv_event_t* e)
+{
+    const int k = (int)(intptr_t)lv_event_get_user_data(e);
+    if (s_view == View::Grid) {
+        switch (k) {
+            case 0: s_view = View::Song; keep_row_visible(); break;
+            case 1:
+                if (used(s_sel)) {
+                    const int sel = s_sel;
+                    change([&](AudioSong& s, uint32_t) { s.seqs[sel].launch = (SeqLaunch)(((int)s.seqs[sel].launch + 1) % 4); });
+                    popup("LAUNCH", kLaunchName[(int)M.seqs[sel].launch % 4]);
+                }
+                break;
+            case 2: open_edit(); return;
+            case 3: if (used(s_sel)) seqs_open_arrange(s_sel); return;
+        }
+    } else if (s_view == View::Edit) {
+        switch (k) {
+            case 0: {
+                const int from = s_sel;
+                int to = -1;
+                for (int i = 1; i <= kSlots && to < 0; ++i) if (!used((from + i) % kSlots)) to = (from + i) % kSlots;
+                if (to < 0) { popup("NO FREE SLOT", "16 / 16"); break; }
+                change([&](AudioSong& s, uint32_t spb) { s.seqCopy(from, to, spb); });
+                char b[32];
+                std::snprintf(b, sizeof b, "%d -> %d", from + 1, to + 1);
+                popup("DUPLICATED", b);
+                s_sel = to;
+                break;
+            }
+            case 1:
+                if (s_confirm == s_sel && lv_tick_elaps(s_confirmAt) < 2000) {
+                    const int sel = s_sel;
+                    change([&](AudioSong& s, uint32_t spb) { s.seqClear(sel, spb); });
+                    s_confirm = -1;
+                    s_view = View::Grid;
+                    popup("CLEARED", "");
+                } else {
+                    s_confirm = s_sel;
+                    s_confirmAt = lv_tick_get();
+                    popup("CLEAR?", "press again");
+                }
+                break;
+            case 2: s_view = View::Grid; break;
+        }
+    } else if (s_view == View::Song) {
+        switch (k) {
+            case 0:
+            case 1: {
+                const int by = k ? 1 : -1, i = s_rsel;
+                if (i + by < 0 || i + by >= (int)M.order.size()) break;
+                change([&](AudioSong& s, uint32_t) { s.orderMove(i, by); });
+                s_rsel = i + by;
+                keep_row_visible();
+                break;
+            }
+            case 2:
+                if (!M.order.empty()) {
+                    const int i = s_rsel;
+                    change([&](AudioSong& s, uint32_t) { s.orderRemove(i); });
+                    s_rsel = std::max(0, std::min(s_rsel, (int)M.order.size() - 1));
+                    keep_row_visible();
+                }
+                break;
+            case 3: s_view = View::Grid; break;
+        }
+    }
+    render();
+}
+
+// ── the pads ───────────────────────────────────────────────────────────────
+
+void pad(int k, bool down)
+{
+    if (!down) {
+        if (s_held != k) return;
+        s_held = -1;
+        if (s_copied) { render(); return; }
+        if (s_view == View::Song) {
+            song_insert(k);
+        } else if (!used(k)) {
+            change([&](AudioSong& s, uint32_t) { s.seqCreate(k); });
+            s_sel = k;
+        } else {
+            s_sel = k;
+            if (s_st.queued == k) {
+                if (auto* se = engine()) se->seqCancel();
+            } else if (!(s_st.playing && s_st.mode == 1 && s_st.slot == k)) {
+                launch(k);
+            }
+        }
+        render();
+        return;
+    }
+    if (s_held >= 0 && s_held != k && used(s_held) && s_view != View::Song) {
+        /* Hold A + press B: A copied to B, a sequence in B after a second press. */
+        if (used(k) && !(s_confirm == k && lv_tick_elaps(s_confirmAt) < 2000)) {
+            s_confirm = k;
+            s_confirmAt = lv_tick_get();
+            popup("REPLACE?", "press again");
+            s_copied = true;
+            return;
+        }
+        const int from = s_held;
+        change([&](AudioSong& s, uint32_t spb) { s.seqCopy(from, k, spb); });
+        char b[32];
+        std::snprintf(b, sizeof b, "%d -> %d", from + 1, k + 1);
+        popup("COPIED", b);
+        s_copied = true;
+        s_confirm = -1;
+        s_sel = k;
+        render();
+        return;
+    }
+    s_held = k;
+    s_copied = false;
+}
+
+uint32_t pad_colour(int k)
+{
+    if (s_view == View::Song) {
+        if (!M.order.empty() && M.order[s_rsel].seq == k) return 0xFFFFFF;
+    }
+    if (!used(k)) return 0;
+    if (k == s_st.queued) return (lv_tick_get() / 125) & 1 ? AMB : 0;
+    if (s_st.playing && k == s_st.slot) return colour_of(k);
+    return blend(colour_of(k), 0, 0.2f);
+}
+
+void paint_leds()
+{
+    if (!s_padsOn) return;
+    auto& pm = crosspad::getPadManager();
+    if (pm.getActivePadLogic() != kPadLogic) return;
+    for (int k = 0; k < kSlots; ++k) {
+        const uint32_t c = pad_colour(k);
+        if (s_ledValid && s_ledShown[k] == c) continue;
+        s_ledShown[k] = c;
+        pm.setPadColor((uint8_t)k, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+    }
+    s_ledValid = true;
+}
+
+// ── drawing ────────────────────────────────────────────────────────────────
+
+void render_grid()
+{
+    const bool live = s_st.playing && s_st.mode == 1;
+    for (int k = 0; k < kSlots; ++k) {
+        lv_obj_t* t = U.tile[k];
+        const SongSeq& q = M.seqs[k];
+        const bool u = q.used(), pl = live && k == s_st.slot, nx = k == s_st.queued, sel = k == s_sel;
+        show(U.tPlus[k], !u);
+        show(U.tName[k], u);
+        show(U.tBars[k], u && !nx);
+        show(U.tNext[k], u && nx);
+        show(U.tProg[k], u && pl);
+        if (!u) {
+            lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
+            ring(t, EMPTY, 1);
+            set_text_fmt(U.tNum[k], "%d", k + 1);
+            lv_obj_set_style_text_color(U.tNum[k], C(DIM), 0);
+            for (auto* d : U.tDot[k]) show(d, false);
+            continue;
+        }
+        const uint32_t c = colour_of(k), ink = pl ? INK : DIM;
+        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(t, C(pl ? c : blend(c, BG, 0.22f)), 0);
+        ring(t, sel ? 0xFFFFFF : nx ? AMB : 0, (sel || nx) ? 2 : 0);
+        if (pl) set_text_fmt(U.tNum[k], LV_SYMBOL_PLAY " %d", k + 1);
+        else    set_text_fmt(U.tNum[k], M.hidden[k] ? "%d  +%d" : "%d", k + 1, M.hidden[k]);
+        lv_obj_set_style_text_color(U.tNum[k], C(ink), 0);
+        char b[32];
+        bars_text(b, sizeof b, q.bars);
+        lv_label_set_text(U.tBars[k], b);
+        lv_obj_set_style_text_color(U.tBars[k], C(ink), 0);
+        lv_label_set_text(U.tName[k], q.name.c_str());
+        lv_obj_set_style_text_color(U.tName[k], C(pl ? INK : TXT), 0);
+        int dots = 0;
+        for (int t2 = 0; t2 < kTracks; ++t2) dots += (M.mask[k] >> t2) & 1;
+        for (int d = 0; d < 6; ++d) {
+            show(U.tDot[k][d], d < dots);
+            lv_obj_set_style_bg_color(U.tDot[k][d], C(pl ? INK : c), 0);
+        }
+        if (pl) lv_obj_set_width(U.tProg[k], (int32_t)(75 * s_st.frac));
+    }
+    char q[16];
+    std::snprintf(q, sizeof q, "Q · %s", used(s_sel) ? kLaunchName[(int)M.seqs[s_sel].launch % 4] : "1 BAR");
+    const char* t[4] = {"SONG " LV_SYMBOL_RIGHT, q, "EDIT", "OPEN " LV_SYMBOL_RIGHT};
+    static const uint32_t fg[4] = {LIME, TXT, TXT, TXT};
+    soft_keys(t, fg, 4, 3);
+}
+
+void render_edit()
+{
+    if (!used(s_sel)) { s_view = View::Grid; render_grid(); return; }
+    const SongSeq& q = M.seqs[s_sel];
+    char v[24];
+    for (int i = 0; i < 6; ++i) {
+        const bool on = i == s_ef;
+        lv_obj_set_style_bg_color(U.ef[i], C(on ? PRESS : PANEL), 0);
+        ring(U.ef[i], LIME, on ? 2 : 0);
+        show(U.efTurn[i], on);
+        show(U.efVal[i], i != 2);
+        lv_obj_set_style_text_color(U.efVal[i], C(TXT), 0);
+        switch (i) {
+            case 0:
+                lv_label_set_text(U.efVal[0], q.name.c_str());
+                lv_obj_set_style_text_color(U.efVal[0], C(colour_of(s_sel)), 0);
+                break;
+            case 1: bars_text(v, sizeof v, q.bars); lv_label_set_text(U.efVal[1], v); break;
+            case 3: set_text_fmt(U.efVal[3], "%d", s_sel + 1); break;
+            case 4: lv_label_set_text(U.efVal[4], kLaunchName[(int)q.launch % 4]); break;
+            case 5: lv_label_set_text(U.efVal[5], kThenName[(int)q.then % 3]); break;
+            default: break;
+        }
+    }
+    /* Clips past a shortened end: hidden, not gone. */
+    show(U.efBadge, M.hidden[s_sel] > 0);
+    if (M.hidden[s_sel]) set_text_fmt(U.efBadge, "%d hidden", M.hidden[s_sel]);
+    for (int c = 0; c < SongSeq::kColours; ++c) ring(lv_obj_get_child(U.efSw, c), 0xFFFFFF, c == q.colour ? 2 : 0);
+    const char* t[3] = {"DUP", "CLEAR", "DONE"};
+    static const uint32_t fg[3] = {TXT, RED, TXT};
+    soft_keys(t, fg, 3, 2);
+}
+
+void strip_draw_cb(lv_event_t* e)
+{
+    lv_layer_t* layer = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(U.strip, &a);
+    const uint32_t total = order_bars();
+    if (!total) return;
+    const float px = (float)lv_area_get_width(&a) / (float)total;
+    float x = (float)a.x1;
+    for (int i = 0; i < (int)M.order.size(); ++i) {
+        const SongEntry& en = M.order[i];
+        const SongSeq& q = M.seqs[en.seq % kSlots];
+        const float w = (float)entry_bars(en) * px - 2;
+        const bool sel = i == s_rsel;
+        const uint32_t c = q.used() ? colour_of(en.seq) : EMPTY;   // a cleared one: grey, silent
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.radius = 4;
+        d.bg_color = C(sel ? c : blend(c, BG, 0.33f));
+        d.bg_opa = LV_OPA_COVER;
+        if (sel) {
+            d.border_color = C(0xFFFFFF);
+            d.border_width = 2;
+            d.border_opa = LV_OPA_COVER;
+        }
+        lv_area_t r = {(int32_t)x, a.y1, (int32_t)(x + w), a.y2};
+        lv_draw_rect(layer, &d, &r);
+        if (en.repeat > 1) {
+            for (int j = 1; j < en.repeat; ++j) {
+                lv_draw_rect_dsc_t s;
+                lv_draw_rect_dsc_init(&s);
+                s.bg_color = C(BG);
+                s.bg_opa = 150;
+                const int32_t sx = (int32_t)(x + w * j / en.repeat);
+                lv_area_t sr = {sx, a.y1, sx + 1, a.y2};
+                lv_draw_rect(layer, &s, &sr);
+            }
+            if (w > 30) {
+                char t[6];
+                std::snprintf(t, sizeof t, "x%d", en.repeat);
+                lv_draw_label_dsc_t ld;
+                lv_draw_label_dsc_init(&ld);
+                ld.font = &lv_font_montserrat_10;
+                ld.color = C(sel ? INK : TXT);
+                ld.text = t;
+                ld.text_local = 1;
+                lv_area_t tr = {(int32_t)x + 4, a.y1 + 7, (int32_t)(x + w), a.y2};
+                lv_draw_label(layer, &ld, &tr);
+            }
+        }
+        x += w + 2;
+    }
+    if (s_st.playing && s_st.mode == 2 && s_st.entry >= 0) {
+        /* The playhead, mint, where the song is. */
+        const float at = (float)s_st.songBars;
+        const int32_t hx = (int32_t)((float)a.x1 + at * px);
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.bg_color = C(MINT);
+        d.bg_opa = LV_OPA_COVER;
+        d.radius = 1;
+        lv_area_t r = {hx, a.y1 - 4, hx + 2, a.y2 + 4};
+        lv_draw_rect(layer, &d, &r);
+    }
+}
+
+void render_song(bool keys = true)
+{
+    lv_obj_invalidate(U.strip);
+    const int n = (int)M.order.size();
+    const bool songPlays = s_st.playing && s_st.mode == 2;
+    for (int v = 0; v < kRows; ++v) {
+        const int i = s_rtop + v;
+        lv_obj_t* r = U.row[v];
+        if (i >= n) {
+            show(r, i == n);
+            if (i == n) {
+                lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
+                lv_obj_set_style_border_side(r, LV_BORDER_SIDE_FULL, 0);
+                ring(r, EMPTY, 1);
+                for (auto* o : {U.rPad[v], U.rRep[v], U.rPlay[v], U.rProg[v]}) show(o, false);
+                lv_label_set_text(U.rName[v], "+ press a pad");
+                lv_obj_set_style_text_color(U.rName[v], C(DIM), 0);
+                lv_obj_set_style_text_font(U.rName[v], &lv_font_montserrat_14, 0);
+            }
+            continue;
+        }
+        show(r, true);
+        const SongEntry& en = M.order[i];
+        const int k = en.seq % kSlots;
+        const bool sel = i == s_rsel, pl = songPlays && i == s_st.entry;
+        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(r, C(sel ? PRESS : PANEL), 0);
+        lv_obj_set_style_border_side(r, pl && !sel ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_FULL, 0);
+        if (pl && !sel) ring(r, MINT, 3);
+        else ring(r, 0xFFFFFF, sel ? 2 : 0);
+        show(U.rPad[v], true);
+        show(U.rRep[v], true);
+        lv_obj_set_style_bg_color(U.rPad[v], C(used(k) ? colour_of(k) : EMPTY), 0);
+        set_text_fmt(lv_obj_get_child(U.rPad[v], 0), "%d", k + 1);
+        lv_label_set_text(U.rName[v], M.seqs[k].name.c_str());
+        lv_obj_set_style_text_color(U.rName[v], C(used(k) ? TXT : DIM), 0);
+        lv_obj_set_style_text_font(U.rName[v], &lv_font_montserrat_16, 0);
+        show(U.rPlay[v], pl);
+        if (pl) set_text_fmt(U.rPlay[v], LV_SYMBOL_PLAY " %d / %d", s_st.pass + 1, en.repeat);
+        show(U.rProg[v], pl);
+        if (pl) lv_obj_set_width(U.rProg[v], (int32_t)(304 * ((float)s_st.pass + s_st.frac) / std::max<int>(en.repeat, 1)));
+        lv_obj_set_style_bg_color(U.rRep[v], C(en.repeat > 1 ? LIME : WELL), 0);
+        lv_obj_t* rl = lv_obj_get_child(U.rRep[v], 0);
+        set_text_fmt(rl, "x%d", en.repeat);
+        lv_obj_set_style_text_color(rl, C(en.repeat > 1 ? INK : DIM), 0);
+    }
+    const int shown = std::max(n, kRows);
+    lv_obj_set_height(U.sbThumb, 112 * kRows / shown);
+    lv_obj_set_y(U.sbThumb, 112 * s_rtop / shown);
+    if (!keys) return;
+    const char* t[4] = {LV_SYMBOL_UP, LV_SYMBOL_DOWN, "DEL", "SEQS"};
+    static const uint32_t fg[4] = {TXT, TXT, RED, LIME};
+    soft_keys(t, fg, 4, -1);
+}
+
+void render()
+{
+    if (!U.root) return;
+    show(U.root, s_view != View::None);
+    show(U.grid, s_view == View::Grid);
+    show(U.edit, s_view == View::Edit);
+    show(U.song, s_view == View::Song);
+    if (s_view == View::Grid) render_grid();
+    else if (s_view == View::Edit) render_edit();
+    else if (s_view == View::Song) render_song();
+}
+
+// ── the encoder ────────────────────────────────────────────────────────────
+
+void encoder(int d)
+{
+    if (s_view == View::Grid) {
+        int g = 0;
+        while (g < kSlots && kGrid[g] != s_sel) ++g;
+        if (g >= kSlots) g = 0;
+        g = std::max(0, std::min(kSlots - 1, g + d));
+        s_sel = kGrid[g];
+        render();
+    } else if (s_view == View::Edit) {
+        edit_turn(d);
+    } else if (s_view == View::Song) {
+        s_rsel = std::max(0, std::min((int)M.order.size() - 1, s_rsel + d));
+        keep_row_visible();
+        render();
+    }
+}
+
+void encoder_click()
+{
+    if (s_view == View::Grid) {
+        if (used(s_sel)) seqs_open_arrange(s_sel);
+    } else if (s_view == View::Edit) {
+        s_ef = (s_ef + 1) % 6;
+        render();
+    } else if (s_view == View::Song) {
+        if (!M.order.empty()) play_song_from(s_rsel);
+    }
+}
+
+void knob_cb(lv_event_t* e)
+{
+    const lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_CLICKED) { encoder_click(); return; }
+    if (code != LV_EVENT_KEY) return;
+    const uint32_t key = lv_event_get_key(e);
+    const int d = key == LV_KEY_RIGHT || key == LV_KEY_UP ? 1 : (key == LV_KEY_LEFT || key == LV_KEY_DOWN ? -1 : 0);
+    if (d) encoder(d);
+}
+
+void take_encoder(bool on)
+{
+#ifdef ARR_USE_ENCODER
+    if (!indev_encoderTop || !U.group) return;
+    if (on) {
+        if (lv_indev_get_group(indev_encoderTop) != U.group) {
+            U.groupBefore = lv_indev_get_group(indev_encoderTop);
+            lv_indev_set_group(indev_encoderTop, U.group);
+        }
+        lv_group_focus_obj(U.knob);
+        lv_group_set_editing(U.group, true);
+    } else if (lv_indev_get_group(indev_encoderTop) == U.group) {
+        if (U.groupBefore) lv_indev_restore_group(indev_encoderTop, U.groupBefore);
+        U.groupBefore = nullptr;
+    }
+#else
+    (void)on;
+#endif
+}
+
+// ── the timer ──────────────────────────────────────────────────────────────
+
+void tick(lv_timer_t*)
+{
+    if (s_view == View::None) return;
+    std::vector<uint16_t> evs;
+    {
+        std::lock_guard<std::mutex> l(s_padMx);
+        evs.swap(s_padEvents);
+    }
+    for (uint16_t ev : evs) pad(ev & 0xFF, (ev & 0x100) != 0);
+    ISongEngine::SeqState st;
+    if (auto* se = engine()) se->seqState(st);
+    const bool big = st.playing != s_st.playing || st.mode != s_st.mode || st.slot != s_st.slot ||
+                     st.queued != s_st.queued || st.entry != s_st.entry || st.pass != s_st.pass;
+    s_st = st;
+    if (big) render();
+    else if (s_view == View::Grid && s_st.playing && used(s_st.slot) && U.tProg[s_st.slot])
+        lv_obj_set_width(U.tProg[s_st.slot], (int32_t)(75 * s_st.frac));
+    else if (s_view == View::Song) render_song(false);
+#ifdef ARR_USE_ENCODER
+    /* A long press drops edit mode; the knob is only ever turned. */
+    if (U.group && indev_encoderTop && lv_indev_get_group(indev_encoderTop) == U.group && !lv_group_get_editing(U.group))
+        lv_group_set_editing(U.group, true);
+#endif
+    paint_leds();
+}
+
+void build()
+{
+    if (U.root || !s_root) return;
+    U.root = box(s_root, 0, 0, 320, 200, 0, BG);
+    lv_obj_add_flag(U.root, LV_OBJ_FLAG_CLICKABLE);   // the lanes under it take no touch
+
+    /* SEQS: 4 x 4 tiles in pad order. */
+    U.grid = box(U.root, 0, 0, 320, 150, 0, BG);
+    for (int g = 0; g < kSlots; ++g) {
+        const int k = kGrid[g];
+        lv_obj_t* t = box(U.grid, 4 + (g % 4) * 79, 4 + (g / 4) * 37, 75, 34, 6, BG);
+        U.tile[k] = t;
+        tap(t, tile_cb, k);
+        lv_obj_set_style_clip_corner(t, true, 0);
+        U.tNum[k] = label(t, &lv_font_montserrat_10, DIM, "");
+        lv_obj_set_pos(U.tNum[k], 6, 3);
+        U.tBars[k] = label(t, &lv_font_montserrat_10, DIM, "");
+        lv_obj_align(U.tBars[k], LV_ALIGN_TOP_RIGHT, -6, 3);
+        U.tNext[k] = box(t, 43, 3, 29, 12, 3, AMB);
+        lv_obj_center(label(U.tNext[k], &lv_font_montserrat_10, INK, "NEXT"));
+        U.tName[k] = label(t, &lv_font_montserrat_14, TXT, "");
+        lv_obj_set_pos(U.tName[k], 6, 14);
+        lv_obj_set_width(U.tName[k], 64);
+        lv_label_set_long_mode(U.tName[k], LV_LABEL_LONG_DOT);
+        for (int d = 0; d < 6; ++d) U.tDot[k][d] = box(t, 6 + d * 5, 30, 3, 2, 0, TXT);
+        U.tProg[k] = box(t, 0, 32, 0, 2, 0, INK);
+        U.tPlus[k] = label(t, &lv_font_montserrat_14, DIM, "+");
+        lv_obj_center(U.tPlus[k]);
+    }
+
+    /* EDIT: six tiles. */
+    static const char* const kTiles[6] = {"NAME", "LENGTH", "COLOR", "PAD", "LAUNCH", "THEN"};
+    U.edit = box(U.root, 0, 0, 320, 150, 0, BG);
+    for (int i = 0; i < 6; ++i) {
+        lv_obj_t* f = box(U.edit, 4 + (i % 2) * 158, 4 + (i / 2) * 50, 154, 46, 6, PANEL);
+        U.ef[i] = f;
+        tap(f, ef_cb, i);
+        lv_obj_set_pos(label(f, &lv_font_montserrat_10, DIM, kTiles[i]), 9, 6);
+        U.efTurn[i] = label(f, &lv_font_montserrat_10, LIME, LV_SYMBOL_REFRESH);
+        lv_obj_align(U.efTurn[i], LV_ALIGN_TOP_RIGHT, -9, 6);
+        U.efVal[i] = label(f, &lv_font_montserrat_16, TXT, "");
+        lv_obj_set_pos(U.efVal[i], 9, 21);
+        if (i == 1) {
+            U.efBadge = label(f, &lv_font_montserrat_10, AMB, "");
+            lv_obj_align(U.efBadge, LV_ALIGN_BOTTOM_RIGHT, -9, -6);
+        }
+        if (i == 2) {
+            U.efSw = lv_obj_create(f);
+            lv_obj_remove_style_all(U.efSw);
+            lv_obj_set_pos(U.efSw, 9, 22);
+            lv_obj_set_size(U.efSw, 120, 18);
+            lv_obj_remove_flag(U.efSw, LV_OBJ_FLAG_CLICKABLE);
+            for (int c = 0; c < SongSeq::kColours; ++c) box(U.efSw, c * 18, 1, 14, 14, 3, kPal[c]);
+        }
+    }
+
+    /* SONG: the strip, three rows, a scroll bar. */
+    U.song = box(U.root, 0, 0, 320, 150, 0, BG);
+    U.strip = lv_obj_create(U.song);
+    lv_obj_remove_style_all(U.strip);
+    lv_obj_set_pos(U.strip, 4, 4);
+    lv_obj_set_size(U.strip, 312, 26);
+    lv_obj_add_event_cb(U.strip, strip_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+    tap(U.strip, strip_cb, 0);
+    for (int v = 0; v < kRows; ++v) {
+        lv_obj_t* r = box(U.song, 4, 38 + v * 38, 304, 36, 6, PANEL);
+        U.row[v] = r;
+        tap(r, row_cb, v);
+        lv_obj_set_style_clip_corner(r, true, 0);
+        U.rPad[v] = box(r, 8, 4, 28, 28, 5, PANEL);
+        lv_obj_center(label(U.rPad[v], &lv_font_montserrat_14, INK, ""));
+        U.rName[v] = label(r, &lv_font_montserrat_16, TXT, "");
+        lv_obj_set_pos(U.rName[v], 46, 8);
+        lv_obj_set_width(U.rName[v], 100);
+        lv_label_set_long_mode(U.rName[v], LV_LABEL_LONG_DOT);
+        U.rPlay[v] = label(r, &lv_font_montserrat_10, MINT, "");
+        lv_obj_set_pos(U.rPlay[v], 150, 12);
+        U.rRep[v] = box(r, 244, 4, 56, 28, 5, WELL);
+        lv_obj_center(label(U.rRep[v], &lv_font_montserrat_16, DIM, ""));
+        tap(U.rRep[v], rep_cb, v);
+        U.rProg[v] = box(r, 0, 34, 0, 2, 0, MINT);
+    }
+    lv_obj_t* sb = box(U.song, 312, 38, 3, 112, 2, WELL);
+    U.sbThumb = box(sb, 0, 0, 3, 40, 2, DIM);
+
+    U.keys = lv_obj_create(U.root);
+    lv_obj_remove_style_all(U.keys);
+    lv_obj_set_pos(U.keys, 4, kKeysY);
+    lv_obj_set_size(U.keys, 312, kKeysH);
+    lv_obj_remove_flag(U.keys, LV_OBJ_FLAG_SCROLLABLE);
+
+    U.pop = box(U.root, 70, 50, 180, 50, 8, 0x0E0F11);
+    ring(U.pop, 0x3A3F46, 1);
+    U.popTitle = label(U.pop, &lv_font_montserrat_10, DIM, "");
+    lv_obj_set_pos(U.popTitle, 12, 7);
+    U.popText = label(U.pop, &lv_font_montserrat_16, TXT, "");
+    lv_obj_set_pos(U.popText, 12, 22);
+    show(U.pop, false);
+
+#ifdef ARR_USE_ENCODER
+    U.group = lv_group_create();
+    U.knob = lv_CreateEditableButton(U.root);
+    lv_obj_add_flag(U.knob, LV_OBJ_FLAG_FLOATING);
+    lv_obj_set_size(U.knob, 1, 1);
+    lv_obj_set_style_bg_opa(U.knob, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_outline_width(U.knob, 0, LV_STATE_FOCUS_KEY);
+    lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_KEY, nullptr);
+    lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_CLICKED, nullptr);
+    lv_group_add_obj(U.group, U.knob);
+#endif
+    U.timer = lv_timer_create(tick, kTickMs, nullptr);
+    show(U.root, false);
+}
+
+void set_pads(bool on)
+{
+    auto& pm = crosspad::getPadManager();
+    static bool registered = false;
+    if (on && !registered) {
+        pm.registerPadLogic(kPadLogic, std::make_shared<SeqPads>());
+        registered = true;
+    }
+    if (on && !s_padsOn) {
+        pm.pushPadLogic(kPadLogic);
+        s_padsOn = true;
+        s_ledValid = false;
+    } else if (!on && s_padsOn) {
+        if (pm.getActivePadLogic() == kPadLogic) pm.popPadLogic();
+        s_padsOn = false;
+        std::lock_guard<std::mutex> l(s_padMx);
+        s_padEvents.clear();
+    }
+    s_held = -1;
+}
+
+/// PLAY on the top bar while a screen of ours is up: the planner plays the
+/// song from its selected row, SEQS the selected sequence live.
+bool play_hook()
+{
+    auto* se = engine();
+    if (!se) return false;
+    if (s_view == View::Song) {
+        if (M.order.empty() && !used(s_sel)) return false;
+        se->seqPlaySong(s_rsel, s_sel);
+        return true;
+    }
+    if (used(s_sel)) { se->seqLaunch((uint8_t)s_sel); return true; }
+    return false;
+}
+
+void set_play_hook(bool on) { crosspad::songTransport().setPlayHook(on ? play_hook : nullptr); }
+
+// ── under a sequence in the lanes ──────────────────────────────────────────
+
+/// The used slot before or after @p k, wrapping.
+int neighbour(const crosspad::AudioSong& s, int k, int dir)
+{
+    for (int i = 1; i <= kSlots; ++i) {
+        const int j = ((k + dir * i) % kSlots + kSlots) % kSlots;
+        if (s.seqs[j].used()) return j;
+    }
+    return k;
+}
+
+void lane_key_cb(lv_event_t* e)
+{
+    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    auto* se = engine();
+    if (!se || s_seq < 0) return;
+    if (i == 0 || i == 2) {
+        int to = s_seq;
+        {
+            std::lock_guard<std::recursive_mutex> l(se->songMutex());
+            to = neighbour(se->song(), s_seq, i == 0 ? -1 : 1);
+        }
+        if (to != s_seq) seqs_open_arrange(to);
+        return;
+    }
+    s_sel = s_seq;
+    seqs_show(i == 1 ? 2 : 1);
+    if (i == 1) open_edit();
+}
+
+} // namespace
+
+bool seqs_shown() { return s_view != View::None; }
+
+void seqs_show(int view)
+{
+    build();
+    if (!U.root) return;
+    if (s_view == View::None) s_fromLanes = s_seq >= 0;
+    s_view = view == 2 ? View::Edit : view == 3 ? View::Song : View::Grid;
+    load_model();
+    if (s_sel < 0 && s_seq >= 0) s_sel = s_seq;
+    s_st = ISongEngine::SeqState{};
+    if (auto* se = engine()) se->seqState(s_st);
+    lv_obj_move_foreground(U.root);
+    render();
+    set_pads(true);
+    set_play_hook(true);
+    take_encoder(true);
+    if (U.timer) lv_timer_resume(U.timer);
+}
+
+void seqs_hide()
+{
+    if (s_view == View::None) return;
+    s_view = View::None;
+    render();
+    set_pads(false);
+    set_play_hook(false);
+    take_encoder(false);
+    if (U.timer) lv_timer_pause(U.timer);
+}
+
+void seqs_open_arrange(int slot)
+{
+    auto* se = engine();
+    if (!se) return;
+    uint32_t start = 0, bars = 0;
+    bool changed = false;
+    {
+        std::lock_guard<std::recursive_mutex> l(se->songMutex());
+        auto& song = se->song();
+        if (slot < 0 || slot >= kSlots || !song.seqs[slot].used()) return;
+        start = song.seqs[slot].start;
+        bars = song.seqs[slot].bars;
+        const uint32_t end = start + bars;
+        /* The loop is the whole sequence: a take goes round it, as Arrange's
+         * loop. A region the player drew inside it stays, and an old song's
+         * one sequence -- all of it -- keeps the loop it had. */
+        const bool inside = song.hasRegion() && song.loopStart >= start && song.loopEnd <= end;
+        const bool whole = start == 0 && end >= song.playEnd() && !song.hasRegion();
+        if (!inside && !whole) {
+            song.loopStart = start;
+            song.loopEnd = end;
+            song.loop = true;
+            changed = true;
+        }
+    }
+    if (changed) se->commit();
+    s_seq = slot;
+    s_viewStart = start;
+    s_viewBars = bars;
+    seqs_hide();
+    crosspad::songTransport().setStartBar(start);
+    if (s_timeline) lv_obj_scroll_to_x(s_timeline, 0, LV_ANIM_OFF);
+    rebuild_timeline();
+    seqs_paint_keys();
+}
+
+bool seqs_back()
+{
+    if (s_view == View::None) return false;
+    if (s_view == View::Edit || s_view == View::Song) {
+        s_view = View::Grid;
+        render();
+        return true;
+    }
+    if (s_fromLanes && s_seq >= 0) {
+        seqs_open_arrange(s_seq);
+        return true;
+    }
+    return false;
+}
+
+bool seqs_sync_view()
+{
+    if (s_seq < 0) return false;
+    auto* se = engine();
+    if (!se) return false;
+    std::lock_guard<std::recursive_mutex> l(se->songMutex());
+    const auto& q = se->song().seqs[s_seq];
+    if (!q.used()) {
+        s_seq = -1;
+        s_viewStart = s_viewBars = 0;
+        return true;
+    }
+    const bool moved = q.start != s_viewStart || q.bars != s_viewBars;
+    s_viewStart = q.start;
+    s_viewBars = q.bars;
+    return moved;
+}
+
+void seqs_build_keys(lv_obj_t* parent)
+{
+    constexpr int32_t kToolW = 74, kToolPitch = 78, kToolH = 28;
+    static const char* const kText[4] = {LV_SYMBOL_LEFT, "", LV_SYMBOL_RIGHT, "SEQS"};
+    for (int i = 0; i < 4; ++i) {
+        lv_obj_t* b = make_button(parent, kToolW, kText[i], lane_key_cb, (void*)(intptr_t)i);
+        lv_obj_set_height(b, kToolH);
+        lv_obj_set_pos(b, 6 + i * kToolPitch, ARR_Y(204));
+        if (i == 3) lv_obj_set_style_text_color(lv_obj_get_child(b, 0), kAccent, 0);
+        lv_obj_t* l = lv_obj_get_child(b, 0);
+        if (i == 1) {
+            lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+            lv_obj_set_width(l, kToolW - 6);
+            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        }
+        U.laneKey[i] = b;
+    }
+    seqs_paint_keys();
+}
+
+void seqs_paint_keys()
+{
+    /* A sequence in the lanes: its keys, unless a block's tools are up. */
+    const bool keys = s_seq >= 0 && !s_toolMode;
+    for (auto* k : U.laneKey) show(k, keys);
+    for (int t = 0; t < 4; ++t) show(s_tools[t], !keys);
+    if (!keys || !U.laneKey[1]) return;
+    auto* se = engine();
+    if (!se) return;
+    std::string name;
+    uint32_t bars = 0, colour = 0;
+    {
+        std::lock_guard<std::recursive_mutex> l(se->songMutex());
+        const auto& q = se->song().seqs[s_seq];
+        name = q.name;
+        bars = q.bars;
+        colour = kPal[q.colour % SongSeq::kColours];
+    }
+    lv_obj_set_style_bg_color(U.laneKey[1], C(colour), 0);
+    lv_obj_t* l = lv_obj_get_child(U.laneKey[1], 0);
+    lv_obj_set_style_text_color(l, C(INK), 0);
+    set_text_fmt(l, "%u · %s · %u", (unsigned)(s_seq + 1), name.c_str(), (unsigned)bars);
+}
+
+#ifdef ARR_USE_ENCODER
+void seqs_group_add(lv_group_t* g)
+{
+    if (s_seq < 0 || s_toolMode) return;
+    for (auto* k : U.laneKey) if (k) lv_group_add_obj(g, k);
+}
+#endif
+
+bool seqs_pads_active() { return s_padsOn; }
+
+void seqs_destroy()
+{
+    set_pads(false);
+    set_play_hook(false);
+    if (U.popTimer) lv_timer_delete(U.popTimer);
+    if (U.timer) lv_timer_delete(U.timer);
+#ifdef ARR_USE_ENCODER
+    take_encoder(false);
+    if (U.group) lv_group_delete(U.group);
+#endif
+    U = Ui{};
+    s_view = View::None;
+    s_held = -1;
+    s_confirm = -1;
+}
+
+} // namespace arrange_ui
