@@ -5,7 +5,7 @@
     "description": "Eight tracks of clips and seq blocks on a timeline",
     "keywords": ["crosspad", "arrange", "lvgl", "pad"],
     "dependencies": {
-        "crosspad-core": ">=2.53.0,<3.0.0",
+        "crosspad-core": ">=2.57.0,<3.0.0",
         "crosspad-gui": ">=2.0.0,<3.0.0"
     },
     "build": {
