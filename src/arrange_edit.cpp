@@ -445,7 +445,15 @@ static void leave_region_edit();
 /// (elements_back()); while that is being baked, a click is spent on waiting.
 bool back_handler(lv_obj_t*)
 {
-    if (seqs_shown()) return seqs_back();
+    if (arm_gate_on()) return true;               // ARM's tracks still freezing
+    /* Songs -> SEQS -> the lanes: back goes up that way, and out from the songs. */
+    if (s_songsEntry) { leave_app(); return true; }
+    if (seqs_shown()) {
+        if (seqs_back()) return true;
+        if (s_overlay) { close_overlay(); return true; }
+        songs_show();
+        return true;
+    }
     if (elements_ask_back()) return true;
     if (crosspad::elementNav().busy()) return true;
     if (s_overlay) {
@@ -461,7 +469,13 @@ bool back_handler(lv_obj_t*)
         leave_tools();
         return true;
     }
-    return elements_back();
+    /* A block picked holds the foot (seqs_paint_keys): a step back gives it
+     * to the sequence's keys again. */
+    if (s_seq >= 0 && s_selIndex >= 0) { select(s_selTrack, -1); return true; }
+    if (elements_back()) return true;
+    /* The lanes are one level under SEQS: back up. */
+    seqs_show(1);
+    return true;
 }
 
 /// A track header held: its mute, at once -- the one move a player makes

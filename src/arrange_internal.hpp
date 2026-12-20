@@ -195,6 +195,8 @@ struct Block {
 
 /* A Pitch seq track's sound (sound_keeper_cb, by Arrange_create). */
 inline constexpr const char* kSoundLogic = "ArrangePitch";
+/// The freeze gate on the pads (arm_key(), a change): fingers play nothing while the tracks freeze.
+inline constexpr const char* kGateLogic = "ArrangeArmGate";
 
 /* MOVE, DUP, DEL (the selected block's, reached by clicking it), then EDIT. */
 inline constexpr int kBlockTools = 3;
@@ -394,7 +396,14 @@ void show_tempo();
 void rename_failed();
 void export_done(bool ok);
 void fill_projects();
+/// The project on the top bar: the open song's settings (tempo, name, export, delete).
 void project_cb(lv_event_t*);
+/// The songs on the card, Arrange's first screen, over SEQS: a pick opens one
+/// and SEQS is its sequences; back leaves Arrange. Up while s_songsEntry.
+void songs_show();
+extern bool s_songsEntry;
+/// Out of Arrange as its back does from the songs: what SEQS launched stops.
+void leave_app();
 void add_cb(lv_event_t*);
 void fill_clips();
 void length_cb(lv_event_t*);
@@ -420,6 +429,15 @@ void size_lanes(int rows);
 void toggle_mute(int t);
 void toggle_solo(int t);
 void arm_track(int t);
+/// The ARM key: stops what plays and takes the screen, the pads and PLAY, REC
+/// and DUB until @p t is armed, every seq track it is not on is frozen and
+/// its kit is in (arrange_freeze.cpp).
+void arm_key(int t);
+/// The freeze gate is up -- ARM's, or a change's that left a track ARM is not
+/// on unfrozen (a sequence duplicated, blocks copied): BACK and the screen wait.
+bool arm_gate_on();
+/// The song changed under the gate: it lets go.
+void arm_gate_song_changed();
 /// A REC or DUB runs (a seq take or an audio take).
 bool take_running(crosspad::ISongEngine* se);
 void mix_forget();
@@ -436,20 +454,29 @@ void request_list(Pending what, const char* title);
 // Sequences (arrange_seqs.cpp): the song's parts on the pads -- SEQS, EDIT, the
 // SONG planner -- and the keys under a sequence opened in the lanes.
 bool seqs_shown();
+/// A window of Arrange's closed over SEQS, EDIT or SONG: the knob is theirs again.
+void seqs_overlay_closed();
 /// Over the lanes: 1 SEQS, 2 the selected sequence's EDIT, 3 the SONG planner.
 void seqs_show(int view);
 void seqs_hide();
 /// Sequence @p slot in the lanes: its bars only, looped (s_seq, s_viewStart, s_viewBars).
 void seqs_open_arrange(int slot);
-/// The power click while a screen of ours is up; false to let the app close.
+/// The power click on EDIT or SONG: back to SEQS. False on SEQS.
 bool seqs_back();
+/// Arrange left by back, from the songs over SEQS: what plays stops.
+void seqs_leave();
 /// The sequence in the lanes as the song has it now; true when it moved or went.
 bool seqs_sync_view();
 void seqs_build_keys(lv_obj_t* parent);
 /// The sequence's keys under the lanes, or a block's tools while they are up.
 void seqs_paint_keys();
+/// The encoder took the focus off the picked block (to a header, a key):
+/// the sequence's keys come back under the lanes, the block stays picked.
+extern bool s_encOffBlock;
 #ifdef ARR_USE_ENCODER
 void seqs_group_add(lv_group_t* g);
+/// s_encGroup's focus callback: s_encOffBlock, then the keys.
+void enc_focus_cb(lv_group_t* g);
 #endif
 /// Our pad logic is pushed: the pads launch sequences, not the armed track.
 bool seqs_pads_active();

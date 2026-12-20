@@ -31,7 +31,7 @@
  * over the whole song until a cut, a region copy or a take gives it blocks
  * (AudioSong seqBlocks).
  *
- *   top    the project (tap: pick another or start a new one), where the song
+ *   top    the project (tap: its tempo, name, export and delete), where the song
  *          is, SYNC (the sequencer plays along, locked to the song's bars and
  *          tempo), LOOP, ZOOM. No back button and no PLAY: back is the power
  *          button's click, the transport is the bar above
@@ -290,6 +290,14 @@ int      s_zoom = 2;                // index into kZoomPx (s_pxPerBar's); kept a
 int32_t  s_pxPerBar = kZoomPx[2];
 /// Opened as Song (Song_create): the sequences come up, not the lanes.
 static bool s_openSeqs = false;
+/* The lanes were up when Arrange last closed: it went to an app the lanes
+ * opened (CLIP EDIT, a kit, the Recorder) or by MODE, and comes back to them. */
+static bool s_resumeLanes = false;
+/* SEQS was up, left by MODE or for another app, not by its back: it comes
+ * back to SEQS, not to the songs. */
+static bool s_resumeSeqs = false;
+static bool s_leaving = false;
+static App* s_app = nullptr;
 int      s_seq = -1;
 uint32_t s_viewStart = 0;
 uint32_t s_viewBars = 0;
@@ -499,7 +507,10 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
 {
 #ifdef ARR_USE_ENCODER
     if (indev_encoderTop) s_prevEncGroup = lv_indev_get_group(indev_encoderTop);
-    if (!s_encGroup) s_encGroup = lv_group_create();
+    if (!s_encGroup) {
+        s_encGroup = lv_group_create();
+        lv_group_set_focus_cb(s_encGroup, enc_focus_cb);
+    }
     if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_encGroup);
 #endif
 
@@ -848,25 +859,24 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     s_timer = lv_timer_create(tick_cb, kTickMs, nullptr);
     sound_keeper_start();
 
-    /* Opened as Song: the sequences on the pads. As Arrange: the sequence
-     * last shown in the lanes, or the first one -- an old song's one
-     * sequence is all of it. */
-    if (s_openSeqs) {
-        s_openSeqs = false;
-        seqs_show(1);
-    } else if (auto* se = engine()) {
-        int first = -1;
-        {
-            std::lock_guard<std::recursive_mutex> l(se->songMutex());
-            const auto& song = se->song();
-            if (s_seq >= 0 && !song.seqs[s_seq].used()) s_seq = -1;
-            for (int k = 0; k < crosspad::AudioSong::kSeqSlots && first < 0; ++k)
-                if (song.seqs[k].used()) first = k;
-        }
-        if (s_seq < 0 && first >= 0) s_seq = first;
-        if (s_seq >= 0) seqs_open_arrange(s_seq);
-        else s_viewStart = s_viewBars = 0;
+    /* Arrange opens on the songs, a pick on its sequences (SEQS), whose OPEN
+     * puts one in the lanes -- or back on the SEQS or the lanes it left for
+     * another app. */
+    const bool resume = s_resumeLanes && !s_openSeqs;
+    s_openSeqs = s_resumeLanes = false;
+    if (auto* se = engine()) {
+        std::lock_guard<std::recursive_mutex> l(se->songMutex());
+        if (s_seq >= 0 && !se->song().seqs[s_seq].used()) s_seq = -1;
     }
+    if (s_seq < 0) s_viewStart = s_viewBars = 0;
+    /* Opened afresh, the songs come first: a song is its sequences. */
+    if (resume && s_seq >= 0) seqs_open_arrange(s_seq);
+    else {
+        seqs_show(1);
+        if (!s_resumeSeqs) songs_show();
+    }
+    s_resumeSeqs = false;
+    s_app = app;
 
     if (app) {
         app->setOnBack(back_handler);
@@ -890,8 +900,11 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
             update_info();
             if (s_timer) lv_timer_resume(s_timer);
 #ifdef ARR_USE_ENCODER
-            if (indev_encoderTop && s_encGroup) lv_indev_set_group(indev_encoderTop, s_encGroup);
+            /* The knob to what is on top: the songs, SEQS or the lanes. */
+            if (indev_encoderTop && s_encGroup)
+                lv_indev_set_group(indev_encoderTop, s_overlayGroup ? s_overlayGroup : s_encGroup);
 #endif
+            if (!s_overlay) seqs_overlay_closed();
             /* A kit picked away from here, answered "New track" on the way
              * in (core SongSounds::resolveKitChoice()). */
             if (auto* ss = crosspad::getPlatformServices().songSounds) {
@@ -926,8 +939,23 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     return s_root;
 }
 
+void arrange_ui::leave_app()
+{
+    seqs_leave();
+    /* Out of Arrange: no track is being filled, and the Sampler opened from
+     * home again goes back to the kit browser, not to here. */
+    crosspad::arrangeFocus().clear();
+    s_leaving = true;
+    if (s_app) s_app->destroyAppAsync();
+}
+
 void Arrange_destroy(lv_obj_t* root)
 {
+    s_resumeLanes = !seqs_shown() && s_seq >= 0;
+    s_resumeSeqs = seqs_shown() && !s_songsEntry && !s_leaving;
+    s_leaving = false;
+    s_songsEntry = false;
+    s_app = nullptr;
     seqs_destroy();
     if (s_timer) {
         lv_timer_delete(s_timer);

@@ -10,6 +10,7 @@
 // timer acts on it.
 #include "arrange_internal.hpp"
 
+#include "crosspad-gui/components/power_gesture.h"
 #include "crosspad-gui/components/ui_text_prompt.h"
 
 #include <atomic>
@@ -111,7 +112,7 @@ int  s_held = -1;                 // a pad held (hold A + press B copies)
 bool s_copied = false;
 int  s_confirm = -1;              // a slot whose CLEAR / REPLACE waits for a second press
 uint32_t s_confirmAt = 0;
-bool s_fromLanes = false;         // SEQS was opened from a sequence in the lanes
+uint32_t s_backTok = 0;           // our power click while a screen of ours is up
 bool s_padsOn = false;            // our pad logic is pushed
 ISongEngine::SeqState s_st;
 uint32_t s_ledShown[kSlots] = {};
@@ -128,6 +129,10 @@ public:
     void onPadPress(crosspad::PadManager&, uint8_t pad, uint8_t) override { put(pad, true); }
     void onPadRelease(crosspad::PadManager&, uint8_t pad) override { put(pad, false); }
     void onPadPressure(crosspad::PadManager&, uint8_t, uint8_t) override {}
+    /* The pads launch sequences: only a finger does. The notes the song plays
+     * go to the kit under us -- taken as presses, a sequence's own notes
+     * launched the sequences of those numbers. */
+    bool buttonsOnly() const override { return true; }
 private:
     static void put(uint8_t pad, bool down)
     {
@@ -307,6 +312,19 @@ void launch(int k)
     if (auto* se = engine()) se->seqLaunch((uint8_t)k);
 }
 
+/// OPEN: sequence @p k in the lanes. While the sequences play live or as the
+/// song, @p k takes over on its own launch line, so what plays is what is
+/// shown -- left alone, the one launched on SEQS played on under another's
+/// lanes, and on after Arrange was left.
+void open_follow(int k)
+{
+    if (!used(k)) return;
+    auto* se = engine();
+    ISongEngine::SeqState st;
+    if (se && se->seqState(st) && st.playing && st.mode != 0 && st.slot != k && st.queued != k) launch(k);
+    seqs_open_arrange(k);
+}
+
 void play_song_from(int entry)
 {
     if (auto* se = engine()) se->seqPlaySong(entry, s_sel);
@@ -381,7 +399,7 @@ void tile_cb(lv_event_t* e)
         render();
         return;
     }
-    if (s_sel == k) { seqs_open_arrange(k); return; }   // a second tap: OPEN
+    if (s_sel == k) { open_follow(k); return; }   // a second tap: OPEN
     s_sel = k;
     render();
 }
@@ -472,16 +490,16 @@ void key_cb(lv_event_t* e)
     const int k = (int)(intptr_t)lv_event_get_user_data(e);
     if (s_view == View::Grid) {
         switch (k) {
-            case 0: s_view = View::Song; keep_row_visible(); break;
-            case 1:
+            case 0: open_follow(s_sel); return;
+            case 1: open_edit(); return;
+            case 2:
                 if (used(s_sel)) {
                     const int sel = s_sel;
                     change([&](AudioSong& s, uint32_t) { s.seqs[sel].launch = (SeqLaunch)(((int)s.seqs[sel].launch + 1) % 4); });
                     popup("LAUNCH", kLaunchName[(int)M.seqs[sel].launch % 4]);
                 }
                 break;
-            case 2: open_edit(); return;
-            case 3: if (used(s_sel)) seqs_open_arrange(s_sel); return;
+            case 3: s_view = View::Song; keep_row_visible(); break;
         }
     } else if (s_view == View::Edit) {
         switch (k) {
@@ -655,9 +673,10 @@ void render_grid()
     }
     char q[16];
     std::snprintf(q, sizeof q, "Q · %s", used(s_sel) ? kLaunchName[(int)M.seqs[s_sel].launch % 4] : "1 BAR");
-    const char* t[4] = {"SONG " LV_SYMBOL_RIGHT, q, "EDIT", "OPEN " LV_SYMBOL_RIGHT};
-    static const uint32_t fg[4] = {LIME, TXT, TXT, TXT};
-    soft_keys(t, fg, 4, 3);
+    /* The way in, in the order it is taken: OPEN, EDIT, Q, SONG. */
+    const char* t[4] = {"OPEN " LV_SYMBOL_RIGHT, "EDIT", q, "SONG " LV_SYMBOL_RIGHT};
+    static const uint32_t fg[4] = {TXT, TXT, TXT, LIME};
+    soft_keys(t, fg, 4, 0);
 }
 
 void render_edit()
@@ -849,7 +868,7 @@ void encoder(int d)
 void encoder_click()
 {
     if (s_view == View::Grid) {
-        if (used(s_sel)) seqs_open_arrange(s_sel);
+        open_follow(s_sel);
     } else if (s_view == View::Edit) {
         s_ef = (s_ef + 1) % 6;
         render();
@@ -1068,6 +1087,28 @@ bool play_hook()
 
 void set_play_hook(bool on) { crosspad::songTransport().setPlayHook(on ? play_hook : nullptr); }
 
+/// The power click, asked before the encoder's edit mode is left
+/// (powerBack()): the knob is kept in edit mode, so the click never got past
+/// it and SEQS could not be left. EDIT and SONG go back to SEQS here; on SEQS
+/// the knob lets go and the click goes on to Arrange (seqs_back()).
+bool back_slot(void*)
+{
+    if (seqs_back()) return true;
+#ifdef ARR_USE_ENCODER
+    if (U.group) lv_group_set_editing(U.group, false);
+#endif
+    return false;
+}
+
+void set_back_slot(bool on)
+{
+    if (on && !s_backTok) s_backTok = crosspad_gui::ui_back_push(back_slot, nullptr);
+    else if (!on && s_backTok) {
+        crosspad_gui::ui_back_remove(s_backTok);
+        s_backTok = 0;
+    }
+}
+
 // ── under a sequence in the lanes ──────────────────────────────────────────
 
 /// The used slot before or after @p k, wrapping.
@@ -1091,7 +1132,7 @@ void lane_key_cb(lv_event_t* e)
             std::lock_guard<std::recursive_mutex> l(se->songMutex());
             to = neighbour(se->song(), s_seq, i == 0 ? -1 : 1);
         }
-        if (to != s_seq) seqs_open_arrange(to);
+        if (to != s_seq) open_follow(to);
         return;
     }
     s_sel = s_seq;
@@ -1103,20 +1144,26 @@ void lane_key_cb(lv_event_t* e)
 
 bool seqs_shown() { return s_view != View::None; }
 
+void seqs_overlay_closed()
+{
+    if (s_view != View::None) take_encoder(true);
+}
+
 void seqs_show(int view)
 {
     build();
     if (!U.root) return;
-    if (s_view == View::None) s_fromLanes = s_seq >= 0;
+    /* Come up from the lanes: the sequence they showed is the one picked. */
+    if (s_view == View::None && s_seq >= 0) s_sel = s_seq;
     s_view = view == 2 ? View::Edit : view == 3 ? View::Song : View::Grid;
     load_model();
-    if (s_sel < 0 && s_seq >= 0) s_sel = s_seq;
     s_st = ISongEngine::SeqState{};
     if (auto* se = engine()) se->seqState(s_st);
     lv_obj_move_foreground(U.root);
     render();
     set_pads(true);
     set_play_hook(true);
+    set_back_slot(true);
     take_encoder(true);
     if (U.timer) lv_timer_resume(U.timer);
 }
@@ -1128,6 +1175,7 @@ void seqs_hide()
     render();
     set_pads(false);
     set_play_hook(false);
+    set_back_slot(false);
     take_encoder(false);
     if (U.timer) lv_timer_pause(U.timer);
 }
@@ -1146,11 +1194,11 @@ void seqs_open_arrange(int slot)
         bars = song.seqs[slot].bars;
         const uint32_t end = start + bars;
         /* The loop is the whole sequence: a take goes round it, as Arrange's
-         * loop. A region the player drew inside it stays, and an old song's
-         * one sequence -- all of it -- keeps the loop it had. */
+         * loop. A region the player drew inside it stays. A sequence that is
+         * all of the song is looped by a region too: without one the first
+         * REC of a new song -- no length yet -- ran on past the sequence. */
         const bool inside = song.hasRegion() && song.loopStart >= start && song.loopEnd <= end;
-        const bool whole = start == 0 && end >= song.playEnd() && !song.hasRegion();
-        if (!inside && !whole) {
+        if (!inside) {
             song.loopStart = start;
             song.loopEnd = end;
             song.loop = true;
@@ -1170,17 +1218,20 @@ void seqs_open_arrange(int slot)
 
 bool seqs_back()
 {
-    if (s_view == View::None) return false;
     if (s_view == View::Edit || s_view == View::Song) {
         s_view = View::Grid;
         render();
         return true;
     }
-    if (s_fromLanes && s_seq >= 0) {
-        seqs_open_arrange(s_seq);
-        return true;
-    }
     return false;
+}
+
+void seqs_leave()
+{
+    /* Out of Arrange by back (from the songs over SEQS): what was launched
+     * here stops with it. Gone to another app (CLIP EDIT, MODE) the song
+     * plays on. */
+    if (s_view == View::Grid) crosspad::songTransport().stop();
 }
 
 bool seqs_sync_view()
@@ -1224,8 +1275,11 @@ void seqs_build_keys(lv_obj_t* parent)
 
 void seqs_paint_keys()
 {
-    /* A sequence in the lanes: its keys, unless a block's tools are up. */
-    const bool keys = s_seq >= 0 && !s_toolMode;
+    /* A sequence in the lanes: its keys while no block is picked. A block
+     * picked gives the foot to its MOVE / DUP / DEL / CLIP EDIT, and BACK
+     * puts the sequence's keys back (back_handler) -- as does the encoder
+     * turned off the block, or its walk could never reach them. */
+    const bool keys = s_seq >= 0 && !s_toolMode && (s_selIndex < 0 || s_encOffBlock);
     for (auto* k : U.laneKey) show(k, keys);
     for (int t = 0; t < 4; ++t) show(s_tools[t], !keys);
     if (!keys || !U.laneKey[1]) return;
@@ -1260,6 +1314,7 @@ void seqs_destroy()
 {
     set_pads(false);
     set_play_hook(false);
+    set_back_slot(false);
     if (U.popTimer) lv_timer_delete(U.popTimer);
     if (U.timer) lv_timer_delete(U.timer);
 #ifdef ARR_USE_ENCODER
