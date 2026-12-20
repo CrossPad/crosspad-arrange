@@ -397,6 +397,59 @@ static void open_seq_track(int track)
     }
 }
 
+/// The armed kit track's kit in @p app, the song playing on: the Sampler's pad
+/// editor (Kit edit), or the Slicer on a Slice kit's loop and cuts (Slicer
+/// edit). The kit the pads play is the one edited, and BACK comes back here.
+/// The focus names the track, so a kit loaded there is the track's and the
+/// app's way back is the screen that sent it.
+static void open_kit_app(int track, const char* app)
+{
+    auto* se = engine();
+    if (!se || track < 0 || track >= kTracks) return;
+    std::string kit;
+    bool live = false;
+    uint8_t scene = 0;
+    {
+        std::lock_guard<std::recursive_mutex> l(se->songMutex());
+        const auto& song = se->song();
+        const auto& t = song.tracks[track];
+        if (!t.inUse || t.kind != crosspad::TrackKind::Seq || t.source != crosspad::SeqSource::Kit) return;
+        live = song.liveKit == track;
+        kit = track_kit(song, track);
+        scene = t.scene;
+    }
+    crosspad::IKitManager* km = crosspad::getKitManager();
+    const crosspad::KitInfo* cur = km ? km->getCurrentKit() : nullptr;
+    if (!live || (!kit.empty() && (!cur || cur->path != kit))) {
+        note("The track's kit is still loading -- try again in a moment.");
+        return;
+    }
+    crosspad::ArrangeFocus& f = crosspad::arrangeFocus();
+    f.clear();
+    f.track  = track;
+    f.seq    = true;
+    f.source = crosspad::SeqSource::Kit;
+    f.scene  = scene;
+    f.bar    = playhead_bar();
+    if (!crosspad_gui::mode_overlay_open_app(app)) {
+        f.clear();
+        note_fmt("No %s in this firmware.", app);
+    }
+}
+
+/// @p kitPath is a Slice kit: one loop, a region a pad -- what Slicer edit
+/// opens.
+static bool is_slice_kit(const std::string& kitPath)
+{
+    crosspad::IKitManager* km = crosspad::getKitManager();
+    if (!km || kitPath.empty()) return false;
+    for (int i = 0; i < km->getKitCount(); ++i) {
+        const crosspad::KitInfo* k = km->getKit(i);
+        if (k && k->path == kitPath) return k->engine == crosspad::KitEngine::Slice;
+    }
+    return false;
+}
+
 static void new_track_sheet()
 {
     auto* se = engine();
@@ -967,7 +1020,7 @@ void track_menu()
     crosspad::StretchMode stretch = crosspad::StretchMode::Off;
     char title[32];
     std::string kit;
-    bool kitTrack = false, canDown = false;
+    bool kitTrack = false, canDown = false, sliceKit = false;
     {
         std::lock_guard<std::recursive_mutex> l(se->songMutex());
         const auto& song = se->song();
@@ -981,7 +1034,10 @@ void track_menu()
         input = t.input;
         kitTrack = seq && t.source == crosspad::SeqSource::Kit;
         canDown = s_selTrack + 1 < kTracks && song.tracks[s_selTrack + 1].inUse;
-        if (kitTrack) kit = kit_name(track_kit(song, s_selTrack));
+        if (kitTrack) {
+            kit = kit_name(track_kit(song, s_selTrack));
+            sliceKit = is_slice_kit(track_kit(song, s_selTrack));
+        }
         else if (seq) kit = song.instrument.empty() ? std::string() : track_title(song, s_selTrack);
         std::snprintf(title, sizeof(title), "Track %d  -  %s", s_selTrack + 1, track_badge(t));
     }
@@ -990,6 +1046,22 @@ void track_menu()
         char item[64];
         std::snprintf(item, sizeof(item), LV_SYMBOL_DRIVE " %s", kit.empty() ? "Kit ..." : kit.c_str());
         overlay_key(item, [](lv_event_t*) { close_overlay(); pick_kit_for(s_selTrack); });
+        /* The kit's sixteen faders, ridden while the song plays on: the armed
+         * track's kit is the one the pads play and the mixer moves. BACK
+         * there comes back here. */
+        if (armed) {
+            overlay_key(LV_SYMBOL_SETTINGS " Pad mix ...", [](lv_event_t*) {
+                close_overlay();
+                if (!crosspad_gui::mode_overlay_open_app("PadMixer")) note("No Pad Mixer in this firmware.");
+            });
+            overlay_key(LV_SYMBOL_EDIT " Kit edit ...", [](lv_event_t*) { close_overlay(); open_kit_app(s_selTrack, "Sampler"); });
+            if (sliceKit) {
+                overlay_key(LV_SYMBOL_CUT " Slicer edit ...", [](lv_event_t*) {
+                    close_overlay();
+                    open_kit_app(s_selTrack, "Slicer");
+                });
+            }
+        }
     } else if (seq) {
         /* A Pitch track's instrument is picked, and played, in Pitch Play. */
         char item[64];
@@ -997,7 +1069,7 @@ void track_menu()
         overlay_key(item, [](lv_event_t*) { close_overlay(); open_seq_track(s_selTrack); });
     }
     overlay_key(armed ? LV_SYMBOL_OK " Armed" : LV_SYMBOL_PLUS " Arm for REC",
-                [](lv_event_t*) { close_overlay(); arm_track(s_selTrack); });
+                [](lv_event_t*) { close_overlay(); arm_key(s_selTrack); });
     if (!seq) {
         char item[32];
         std::snprintf(item, sizeof(item), LV_SYMBOL_AUDIO " Input: %s", input_name(input));

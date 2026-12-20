@@ -48,10 +48,13 @@ static bool song_has_pitch_track()
  * stale since (its notes, its kit, the tempo) -- is frozen while the song is
  * stopped, with this screen up (the seq view and Pitch Play use the sequencer a
  * freeze takes), one at a time (crosspad::autoFreezeNext()), so the tracks not
- * being played cost a file's stream instead of an engine. PLAY, REC and DUB
- * cancel a freeze, and the next stop finishes it from the renders already on
- * the card; a freeze that failed is tried again later, later still each time
- * (crosspad::RetryBackoff). A song opened carries nothing over. */
+ * being played cost a file's stream instead of an engine. Such a track starts
+ * the freeze gate at once (freeze_gate_check()), which stops the song, freezes
+ * and plays on; what the gate gave up on is tried while the player is away.
+ * PLAY, REC and DUB cancel a freeze, and the next stop finishes it from the
+ * renders already on the card; a freeze that failed is tried again later,
+ * later still each time (crosspad::RetryBackoff). A song opened carries
+ * nothing over. */
 static std::string s_freezeSong;
 /// How long a mixdown waits for a kit track's kit to come into the kits' engine.
 constexpr uint32_t kExportWaitMs = 20000;
@@ -63,6 +66,38 @@ static uint64_t    s_freezeShown = UINT64_MAX;   ///< freezeState() of each trac
 constexpr uint32_t kVisitLoadMs = 30000;
 static int         s_visit = -1;          ///< the kit track the engine went to, to freeze it
 static uint32_t    s_visitSince = 0;      ///< when, on lv_tick
+
+/* The freeze gate: the song stopped, then nothing -- no pads, no PLAY, REC or
+ * DUB, no screen -- until every seq track ARM is not on is frozen as it is and
+ * the armed kit track's kit is in the engine. ARM's key starts it (arm_key(),
+ * the track armed once all has stopped), and so does any seq track ARM is not
+ * on that is not frozen as it is -- a sequence duplicated, blocks copied or
+ * pasted, a length, the tempo, a song opened (freeze_gate_check()): at once,
+ * not once the player has let the board be. What played plays on after. */
+static int      s_gateArm = -1;        ///< the track ARM was pressed on, armed once all has stopped; -1 none
+static bool     s_gateOn = false;
+static uint32_t s_gateSince = 0;       ///< on lv_tick
+static bool     s_gatePads = false;    ///< kGateLogic is pushed
+static lv_obj_t* s_gateText = nullptr; ///< the gate's window's line
+static lv_obj_t* s_gateWin = nullptr;  ///< the gate's window (s_overlay while it is up)
+static uint8_t  s_gateFails[kTracks];  ///< freezes failed under the gate, a track
+/// Longer than this and the gate lets go, saying which track would not freeze.
+constexpr uint32_t kGateMaxMs = 90000;
+/// A track that fails this often under the gate no longer holds it.
+constexpr uint8_t  kGateTries = 2;
+/// Tracks a gate let go of unfrozen: no reason for the next gate until they
+/// freeze (the player's idle moments still try them) or the song changes.
+static uint32_t s_gaveUp = 0;
+/// What played when the gate stopped it, started again once the gate is over.
+struct GateResume {
+    bool     on = false;
+    uint8_t  mode = 0;                 ///< ISongEngine::SeqState::mode
+    int      slot = -1, entry = -1;
+    uint32_t bar = 0;                  ///< the timeline's
+};
+static GateResume s_gateResume;
+
+static void freeze_failed(int t, uint32_t now);
 
 /// The engine track @p t plays through holds its sound, loaded: what a freeze
 /// renders is the track's. The kits' engine, the track's kit; Pitch, the
@@ -117,14 +152,14 @@ static void live_kit(crosspad::ISongEngine* se, const crosspad::FreezeState* st,
         };
         holder = song.seqRoute(song.liveKit) == 0 ? song.liveKit : -1;
         const int want = song.seqRoute(song.armed) == 0 ? song.armed : -1;
-        const bool away = canFreeze && player_away();
+        const bool away = canFreeze && (s_gateOn || player_away());
         bool holderWaits = false;
         if (holder >= 0 && holder != want && toFreeze(holder)) {
             if (engine_holds(song, holder)) {
                 holderWaits = true;
             } else if (away && holder == s_visit) {
                 if (now - s_visitSince < kVisitLoadMs) holderWaits = true;
-                else                                   s_freezeRetry[holder].failed(now);
+                else                                   freeze_failed(holder, now);
             }
         }
         if (want >= 0 && want != holder) {
@@ -145,6 +180,197 @@ static void live_kit(crosspad::ISongEngine* se, const crosspad::FreezeState* st,
     se->commit();
 }
 
+/// A freeze that failed: tried again later, later still each time.
+static void freeze_failed(int t, uint32_t now)
+{
+    s_freezeRetry[t].failed(now);
+    if (s_gateOn && s_gateFails[t] < 255) ++s_gateFails[t];
+}
+
+/// Seq track @p t is one the gate waits for: it plays, ARM is not on it, and
+/// it is not frozen as it is now.
+static bool needs_freeze(const crosspad::AudioSong& song, const crosspad::FreezeState* st, int t)
+{
+    return t != song.armed && song.seqRoute(t) >= 0 && !song.seqPlaysNothing(t) &&
+           !(song.seqRoute(t) == 0 && song.tracks[t].kit.empty()) && st[t] != crosspad::FreezeState::Frozen;
+}
+
+/// The gate's window over the lanes and SEQS, its line saying what it waits for.
+static void gate_window(const char* text)
+{
+    if (!s_visible || !s_root) return;
+    if (!s_gateWin || s_overlay != s_gateWin) {
+        close_overlay();
+        char title[32];
+        if (s_gateArm >= 0) std::snprintf(title, sizeof(title), "ARM  -  TRACK %d", s_gateArm + 1);
+        else                std::snprintf(title, sizeof(title), "FREEZE");
+        overlay_list(title);
+        s_gateText = lv_label_create(s_overlay);
+        lv_obj_set_width(s_gateText, LV_PCT(100));
+        lv_label_set_long_mode(s_gateText, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_color(s_gateText, kText, 0);
+        lv_obj_t* hint = lv_label_create(s_overlay);
+        lv_obj_set_width(hint, LV_PCT(100));
+        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_color(hint, kDim, 0);
+        lv_label_set_text(hint, s_gateResume.on
+            ? "The tracks the change reached freeze now; then the song plays on. Pads, PLAY, REC and DUB wait."
+            : "Pads, PLAY, REC and DUB wait until every track ARM is not on is frozen.");
+        s_gateWin = s_overlay;
+        /* Closed by anyone, or gone with the screen: drawn again next tick. */
+        lv_obj_add_event_cb(s_gateWin, [](lv_event_t*) { s_gateWin = nullptr; s_gateText = nullptr; },
+                            LV_EVENT_DELETE, nullptr);
+    }
+    /* Over everything: the lanes rebuilt when a track freezes are added after it. */
+    lv_obj_t* parent = lv_obj_get_parent(s_gateWin);
+    if (lv_obj_get_index(s_gateWin) != (int32_t)lv_obj_get_child_count(parent) - 1) lv_obj_move_foreground(s_gateWin);
+    set_text(s_gateText, text);
+}
+
+static void gate_start(crosspad::ISongEngine* se, int arm)
+{
+    s_gateArm = arm;
+    s_gateOn = true;
+    s_gateSince = lv_tick_get();
+    s_gateResume = GateResume{};
+    /* ARM: every track a fresh try. A change: the tracks the last gate gave
+     * up on do not hold this one. */
+    if (arm >= 0) s_gaveUp = 0;
+    for (int i = 0; i < kTracks; ++i) {
+        s_freezeRetry[i].reset();
+        s_gateFails[i] = (s_gaveUp & (1u << i)) ? kGateTries : 0;
+    }
+    if (arm < 0 && se->playing() && !take_running(se)) {
+        GateResume& r = s_gateResume;
+        crosspad::ISongEngine::SeqState q;
+        r.on = true;
+        if (se->seqState(q) && q.mode != 0) {
+            r.mode = q.mode;
+            r.slot = q.slot >= 0 ? q.slot : q.queued;
+            r.entry = q.entry;
+            if (r.mode == 1 && r.slot < 0) r.on = false;
+        } else {
+            r.bar = (uint32_t)std::max(0.0, se->positionBars());
+        }
+    }
+    if (se->playing() || take_running(se)) crosspad::songTransport().stop();
+    crosspad::songTransport().setLocked(true);
+    gate_window("Stopping ...");
+}
+
+/// Over: the transport free, the window gone, what the gate stopped started
+/// again where it was (a sequence live or the song from its entry, the
+/// timeline from its bar) -- with @p se, which a song opened meanwhile has not.
+static void gate_end(crosspad::ISongEngine* se, const char* why)
+{
+    const GateResume r = s_gateResume;
+    s_gateOn = false;
+    s_gateArm = -1;
+    s_gateResume = GateResume{};
+    crosspad::songTransport().setLocked(false);
+    if (s_gateWin && s_overlay == s_gateWin) close_overlay();
+    if (why) note(why);
+    if (!r.on || !se || !s_visible || se->playing()) return;
+    switch (r.mode) {
+        case 1:  se->seqLaunch((uint8_t)r.slot); break;
+        case 2:  se->seqPlaySong(r.entry, r.slot); break;
+        default: se->play(r.bar); break;
+    }
+}
+
+/* Each tick of the gate: stop what plays, arm once it has, then wait for the
+ * freezes auto_freeze() makes (the player counts as away: the kits' engine
+ * visits every kit track still to freeze) and for the armed kit track's kit. */
+static void freeze_gate_tick(crosspad::ISongEngine* se, const crosspad::FreezeState* st, uint32_t now)
+{
+    if (!s_gateOn) return;
+    crosspad::songTransport().setLocked(s_visible);
+    if (!s_visible) return;                       // gone to another app: carried on once back
+    if (se->playing() || take_running(se)) {
+        crosspad::songTransport().stop();
+        gate_window("Stopping ...");
+        return;
+    }
+    if (s_gateArm >= 0) {
+        bool armed = false;
+        {
+            std::lock_guard<std::recursive_mutex> l(se->songMutex());
+            armed = se->song().armed == s_gateArm;
+        }
+        if (!armed) arm_track(s_gateArm);
+    }
+    char line[96] = "";
+    int waiting = -1, failed = -1, armed = -1;
+    uint32_t left = 0;
+    bool kitComing = false;
+    {
+        std::lock_guard<std::recursive_mutex> l(se->songMutex());
+        const auto& song = se->song();
+        armed = song.armed;
+        for (int t = 0; t < kTracks; ++t) {
+            if (!needs_freeze(song, st, t)) continue;
+            left |= 1u << t;
+            if (s_gateFails[t] >= kGateTries) { if (failed < 0) failed = t; }
+            else if (waiting < 0) waiting = t;
+        }
+        kitComing = armed >= 0 && song.seqRoute(armed) == 0 && !song.tracks[armed].kit.empty() &&
+                    (song.liveKit != armed || !engine_holds(song, armed));
+    }
+    if (waiting < 0 && !kitComing && s_freezeRunning < 0) {
+        s_gaveUp |= left;
+        if (failed >= 0) {
+            char why[80];
+            std::snprintf(why, sizeof(why), "Track %d would not freeze; tried again once the board is left alone.",
+                          failed + 1);
+            gate_end(se, why);
+        } else {
+            gate_end(se, nullptr);
+        }
+        return;
+    }
+    if (now - s_gateSince > kGateMaxMs) {
+        s_gaveUp |= left;
+        gate_end(se, "The freeze took too long; the tracks left freeze once the board is left alone.");
+        return;
+    }
+    if (freeze_progress(se, line, sizeof(line))) {
+        /* FREEZING TRACK n / render x of y - p% */
+    } else if (waiting >= 0) {
+        std::snprintf(line, sizeof(line), "Track %d: its kit loads, then it freezes ...", waiting + 1);
+    } else {
+        std::snprintf(line, sizeof(line), "Track %d: its kit loads ...", armed + 1);
+    }
+    gate_window(line);
+}
+
+/// A finger on a pad: the song's own notes do not count.
+static bool finger_down()
+{
+    auto& pm = crosspad::getPadManager();
+    for (uint8_t p = 0; p < 16; ++p)
+        if (pm.isPadPressed(p) && pm.pressSource(p) != crosspad::EventSource::SequencerCallback) return true;
+    return false;
+}
+
+/// The gate, the moment a seq track ARM is not on is not frozen as it is --
+/// not while a window of this screen is up (the change may still be in it),
+/// a take runs, a finger holds a pad (SEQS's hold-and-press copy) or a bounce
+/// or a mix is being made.
+static void freeze_gate_check(crosspad::ISongEngine* se, const crosspad::FreezeState* st, bool bouncing)
+{
+    if (s_gateOn || !s_visible || s_overlay || bouncing || s_exportWav || take_running(se) || finger_down())
+        return;
+    uint32_t need = 0;
+    {
+        std::lock_guard<std::recursive_mutex> l(se->songMutex());
+        const auto& song = se->song();
+        for (int t = 0; t < kTracks; ++t)
+            if (needs_freeze(song, st, t)) need |= 1u << t;
+    }
+    s_gaveUp &= need;                             // frozen since, or nothing to freeze now
+    if (need & ~s_gaveUp) gate_start(se, -1);
+}
+
 static void auto_freeze(crosspad::ISongEngine* se)
 {
     /* An element's enter or leave freezes the tracks it needs itself. */
@@ -160,6 +386,8 @@ static void auto_freeze(crosspad::ISongEngine* se)
         s_freezeSong = dir;
         s_freezeRunning = -1;
         s_visit = -1;
+        arm_gate_song_changed();
+        s_gaveUp = 0;
         if (s_exportWav) {
             s_exportWav = false;          // asked of the song that was open, not of this one
             note("No mix: another song was opened.");
@@ -175,7 +403,7 @@ static void auto_freeze(crosspad::ISongEngine* se)
          * the first wait anyway. */
         const int t = s_freezeRunning;
         if (st[t] == crosspad::FreezeState::Frozen) s_freezeRetry[t].reset();
-        else                                         s_freezeRetry[t].failed(now);
+        else                                         freeze_failed(t, now);
         s_freezeRunning = -1;
     }
     uint32_t skip = 0;
@@ -211,7 +439,7 @@ static void auto_freeze(crosspad::ISongEngine* se)
             /* the engine on its way: asked again on the next tick */
         } else if (next >= 0) {
             if (se->freezeTrack((uint8_t)next)) s_freezeRunning = next;
-            else                                s_freezeRetry[next].failed(now);
+            else                                freeze_failed(next, now);
         } else if (stuck >= 0) {
             s_exportWav = false;
             if (waiting) note("No mix: a kit track's kit did not load in time -- try again.");
@@ -238,9 +466,12 @@ static void auto_freeze(crosspad::ISongEngine* se)
         }
         if (next >= 0) {
             if (se->freezeTrack((uint8_t)next)) s_freezeRunning = next;
-            else                                s_freezeRetry[next].failed(now);
+            else                                freeze_failed(next, now);
         }
     }
+
+    freeze_gate_check(se, st, bouncing);
+    freeze_gate_tick(se, st, now);
 
     uint64_t shown = 0;
     for (int t = 0; t < kTracks; ++t) shown |= (uint64_t)st[t] << (2 * t);
@@ -351,13 +582,26 @@ void sound_keeper_cb(lv_timer_t*)
      * screen that popped past it (the kit picker, the seq view) -- so a flag
      * still set would keep the pads off the armed track for good. */
     if (pm.getActivePadLogic() == pm.getBasePadLogic()) s_soundPads = false;
-    const bool padsWanted = want && pitchArmed && s_visible && !crosspad_gui::mode_overlay_is_open();
+    const bool padsWanted = want && pitchArmed && s_visible && !crosspad_gui::mode_overlay_is_open() &&
+                            !seqs_pads_active() && !s_gateOn;
     if (padsWanted && !s_soundPads) {
         pm.pushPadLogic(kSoundLogic);
         s_soundPads = true;
     } else if (!padsWanted && s_soundPads && pm.getActivePadLogic() == kSoundLogic) {
         pm.popPadLogic();
         s_soundPads = false;
+    }
+
+    /* ARM's gate: the fingers do nothing -- a pad would make the freeze give
+     * way to it, over and over. The song's notes go to the logic below. */
+    if (pm.getActivePadLogic() == pm.getBasePadLogic()) s_gatePads = false;
+    const bool gateWanted = s_gateOn && s_visible && !crosspad_gui::mode_overlay_is_open();
+    if (gateWanted && !s_gatePads) {
+        pm.pushPadLogic(kGateLogic);
+        s_gatePads = true;
+    } else if (!gateWanted && s_gatePads && pm.getActivePadLogic() == kGateLogic) {
+        pm.popPadLogic();
+        s_gatePads = false;
     }
 
     if (!want && s_soundHeld) {
@@ -410,10 +654,43 @@ private:
     }
 };
 
+/// ARM's gate on the pads: a finger plays nothing.
+class GateFingers final : public crosspad::IPadLogicHandler {
+public:
+    bool buttonsOnly() const override { return true; }
+    void onActivate(crosspad::PadManager&) override {}
+    void onDeactivate(crosspad::PadManager&) override {}
+    void onPadPress(crosspad::PadManager&, uint8_t, uint8_t) override {}
+    void onPadRelease(crosspad::PadManager&, uint8_t) override {}
+    void onPadPressure(crosspad::PadManager&, uint8_t, uint8_t) override {}
+};
+
+void arm_key(int t)
+{
+    auto* se = engine();
+    if (!se || t < 0 || t >= kTracks || s_gateOn) return;
+    {
+        std::lock_guard<std::recursive_mutex> l(se->songMutex());
+        const auto& song = se->song();
+        const auto& tr = song.tracks[t];
+        const bool audio = tr.inUse && tr.kind == crosspad::TrackKind::Audio;
+        if ((song.seqRoute(t) < 0 && !audio) || song.armed == t) return;
+    }
+    gate_start(se, t);
+}
+
+bool arm_gate_on() { return s_gateOn; }
+
+void arm_gate_song_changed()
+{
+    if (s_gateOn) gate_end(nullptr, nullptr);
+}
+
 void sound_keeper_start()
 {
     if (s_soundTimer) return;
     crosspad::getPadManager().registerPadLogic(kSoundLogic, std::make_shared<PitchFingers>());
+    crosspad::getPadManager().registerPadLogic(kGateLogic, std::make_shared<GateFingers>());
     s_soundTimer = lv_timer_create(sound_keeper_cb, 100, nullptr);
 }
 

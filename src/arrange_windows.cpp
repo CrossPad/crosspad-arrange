@@ -7,10 +7,14 @@ namespace arrange_ui {
 
 // ── overlays: project picker, clip library ─────────────────────────────────
 
+bool s_songsEntry = false;
+static lv_obj_t* s_projList = nullptr;   // the songs window's list while it is up (fill_projects)
+
 void close_overlay()
 {
     s_pending = Pending::None;
     s_loading = nullptr;
+    s_songsEntry = false;
     elements_overlay_closed();
     if (!s_overlay) return;
 #ifdef ARR_USE_ENCODER
@@ -21,9 +25,11 @@ void close_overlay()
     lv_obj_delete_async(s_overlay);
     s_overlay = nullptr;
     s_songList = nullptr;
+    s_projList = nullptr;
     s_tempoItem = nullptr;
     s_trackNameArea = nullptr;
     mix_forget();
+    seqs_overlay_closed();
 }
 
 /// A window over the timeline: full size, a column, the encoder its own.
@@ -202,7 +208,10 @@ static lv_obj_t* list_row(const char* name, const char* value, lv_event_cb_t cb,
 {
     lv_obj_t* r = row ? row : lv_obj_create(s_songList);
     lv_obj_remove_style_all(r);
+    /* A plain object does not scroll itself into view when focused: without
+     * the flag the encoder walked the focus off the bottom of the list. */
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
     style_row(r);
     if (cb) lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, ud);
     /* One line of fixed height each: "..." only cuts a label that cannot grow. */
@@ -454,7 +463,7 @@ static void song_edit_cb(lv_event_t*)
                   (clips == 1 ? " clip" : " clips") + ", " + std::to_string((int)song.beatsPerBar) + "/4";
     }
     close_overlay();
-    song_window(name.c_str(), [](lv_event_t*) { close_overlay(); project_cb(nullptr); });
+    song_window(name.c_str(), cancel_cb);
     list_note(summary.c_str());
     /* Turned like MOVE: click, turn, click. */
     s_tempoItem = list_row("Tempo", "", nullptr, nullptr, lv_CreateEditableButton(s_songList));
@@ -493,12 +502,19 @@ static void pick_project(int i)
     if (!se || name.empty()) return;
     s_selTrack = 0;
     s_selIndex = -1;
+    s_seq = -1;
+    s_viewStart = s_viewBars = 0;
     crosspad::elementNav().reset();     // another song: the breadcrumb starts over
     s_opening = se->requestOpen(name);
     if (s_opening) note_fmt("Opening %s ...", name.c_str());
 }
 
 static void project_pick_cb(lv_event_t* e) { pick_project((int)(intptr_t)lv_event_get_user_data(e)); }
+
+/// The open song picked again: its sequences, as they are.
+static void project_enter_cb(lv_event_t*) { close_overlay(); }
+
+static void songs_back_cb(lv_event_t*) { leave_app(); }
 
 /// "+ NEW" is in the header from the start, but a new name is only known
 /// once the list is: until then it does nothing.
@@ -519,7 +535,7 @@ void request_list(Pending what, const char* title)
                                                : se->requestElements());
     const char* wait = asked ? "Reading the card ..." : "The card is busy, try again.";
     if (what == Pending::Projects) {
-        song_window(title, cancel_cb, LV_SYMBOL_PLUS " NEW", new_song_cb);
+        song_window(title, songs_back_cb, LV_SYMBOL_PLUS " NEW", new_song_cb);
         s_loading = list_note(wait, &lv_font_montserrat_14);
     } else {
         overlay_list(title);
@@ -531,42 +547,127 @@ void request_list(Pending what, const char* title)
     s_pending = asked ? what : Pending::None;
 }
 
-/// Songs one page of the list builds: a row is a few kB of objects, and a card
-/// with fifty songs built none past the 24th, so the newest "Song N" could not
-/// be opened from here. The rest is a "More ..." away.
+/// Songs the list holds at once: a row is a few kB of objects, and a card
+/// with fifty songs built none past the 24th. The list is a window onto them
+/// that moves on by kSongStep whenever its edge is reached -- the encoder
+/// turned onto the row past the last song, or a finger scrolling to the
+/// list's end -- with the song at that edge kept where it was on the screen,
+/// so the list scrolls on to the last song (and back to the first) as one.
 static constexpr size_t kSongRows = 24;
+static constexpr size_t kSongStep = 12;
+static size_t s_projFrom = 0;       // the first song in the window
+static bool   s_projBuilding = false;   // rows coming and going: their focus and scroll are not the player's
+static constexpr size_t kNoSong = (size_t)-1;
+static size_t s_lastSong = kNoSong;     // the song row the focus was last on
 
-static void fill_projects_from(size_t from);
+static size_t window_to() { return std::min(s_projects.size(), s_projFrom + kSongRows); }
+static size_t last_from() { return s_projects.size() > kSongRows ? s_projects.size() - kSongRows : 0; }
 
-static void projects_page_cb(lv_event_t* e)
+/// The row of song @p i, or null when it is not in the window.
+static lv_obj_t* project_row(size_t i)
 {
-    const size_t from = (size_t)(intptr_t)lv_event_get_user_data(e);
-    close_overlay();
-    song_window("Songs", cancel_cb, LV_SYMBOL_PLUS " NEW", new_song_cb);
-    fill_projects_from(from);
+    if (!s_songList || i == kNoSong || i < s_projFrom || i >= window_to()) return nullptr;
+    return lv_obj_get_child(s_songList, (int32_t)(i - s_projFrom + (s_projFrom > 0 ? 1 : 0)));
 }
 
-/// The songs on the card, from the page the open one is on: it is marked and
-/// first to the encoder; a click on it edits it, on any other opens that one.
-void fill_projects()
+static lv_obj_t* fill_project_rows(size_t from);
+
+/// The window from song @p from, after the event that asked (the rows it
+/// deletes may be the one the event is on): song @p anchor stays where it was
+/// on the screen, the focus goes to song @p focus (kNoSong: neither).
+struct WindowMove { size_t from, anchor, focus; };
+static WindowMove s_move;
+static bool s_moveQueued = false;
+
+static void move_window(size_t from, size_t anchor, size_t focus)
 {
-    s_projects = engine()->projects();
-    const auto it = std::find(s_projects.begin(), s_projects.end(), open_song_name());
-    const size_t at = it == s_projects.end() ? 0 : (size_t)(it - s_projects.begin());
-    fill_projects_from(at / kSongRows * kSongRows);
+    if (s_moveQueued) return;
+    s_move = {from, anchor, focus};
+    s_moveQueued = true;
+    lv_async_call([](void*) {
+        s_moveQueued = false;
+        if (!s_projList || s_songList != s_projList) return;
+        const WindowMove m = s_move;
+        lv_obj_t* a = project_row(m.anchor);
+        const int32_t onScreen = a ? lv_obj_get_y(a) - lv_obj_get_scroll_y(s_songList) : 0;
+        s_projBuilding = true;
+        lv_obj_clean(s_songList);
+        fill_project_rows(m.from);
+        lv_obj_update_layout(s_songList);
+        if (lv_obj_t* b = a ? project_row(m.anchor) : nullptr)
+            lv_obj_scroll_to_y(s_songList, lv_obj_get_y(b) - onScreen, LV_ANIM_OFF);
+#ifdef ARR_USE_ENCODER
+        if (lv_obj_t* f = project_row(m.focus); f && s_overlayGroup) {
+            lv_group_focus_obj(f);
+            lv_obj_scroll_to_view(f, LV_ANIM_OFF);
+            s_lastSong = m.focus;
+        }
+#endif
+        s_projBuilding = false;
+    }, nullptr);
 }
 
-static void fill_projects_from(size_t from)
+/// The window moved on by kSongStep from the edge that was reached, down or
+/// up; with @p focusNext the focus goes on to the next song the way it went.
+static void slide_projects(bool down, bool focusNext)
 {
+    const size_t to = window_to();
+    if (down ? to >= s_projects.size() : s_projFrom == 0) return;
+    const size_t anchor = down ? to - 1 : s_projFrom;
+    const size_t from = down ? std::min(s_projFrom + kSongStep, last_from())
+                             : (s_projFrom > kSongStep ? s_projFrom - kSongStep : 0);
+    move_window(from, anchor, focusNext ? (down ? anchor + 1 : anchor - 1) : kNoSong);
+}
+
+static void song_focus_cb(lv_event_t* e)
+{
+    s_lastSong = (size_t)(intptr_t)lv_event_get_user_data(e);
+}
+
+/// The rows past either end of the window. The encoder turned onto one from
+/// the song beside it moves the window on; come round to it from the far
+/// end of the ring (the list wraps, as every encoder list does), it is the
+/// list's own other end. A finger on one moves the window on.
+static void edge_focus_cb(lv_event_t* e)
+{
+    if (s_projBuilding) return;
+    const bool down = lv_event_get_user_data(e) != nullptr;
+    lv_indev_t* in = lv_indev_active();
+    const bool encoder = in && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER;   // the knob, or a keyboard's arrows
+    const size_t beside = down ? window_to() - 1 : s_projFrom;
+    if (!encoder || s_lastSong == beside) slide_projects(down, encoder);
+    else move_window(down ? last_from() : 0, kNoSong, down ? s_projects.size() - 1 : 0);
+}
+
+static void list_scroll_end_cb(lv_event_t*)
+{
+    if (s_projBuilding || !s_songList) return;
+    if (lv_obj_get_scroll_bottom(s_songList) <= 0) slide_projects(true, false);
+    else if (lv_obj_get_scroll_top(s_songList) <= 0) slide_projects(false, false);
+}
+
+static lv_obj_t* edge_row(const char* text, bool down)
+{
+    lv_obj_t* r = list_row(text, nullptr, nullptr);
+    lv_obj_add_event_cb(r, edge_focus_cb, LV_EVENT_FOCUSED, down ? (void*)1 : nullptr);
+    return r;
+}
+
+/// The window's rows, songs @p from on; the open one is marked. Returns its
+/// row, null when it is not in the window.
+static lv_obj_t* fill_project_rows(size_t from)
+{
+    s_projFrom = from;
     const std::string current = open_song_name();
-    lv_obj_t* focus = nullptr;
-    if (from > 0) list_row(LV_SYMBOL_UP "  Back ...", nullptr, projects_page_cb, (void*)(intptr_t)(from - kSongRows));
+    lv_obj_t* open = nullptr;
+    if (from > 0) edge_row(LV_SYMBOL_UP "  ...", false);
     const size_t to = std::min(s_projects.size(), from + kSongRows);
     for (size_t i = from; i < to; ++i) {
-        const bool open = s_projects[i] == current;
-        lv_obj_t* r = list_row(s_projects[i].c_str(), open ? "EDIT  " LV_SYMBOL_RIGHT : nullptr,
-                               open ? song_edit_cb : project_pick_cb, (void*)(intptr_t)i);
-        if (!open) continue;
+        const bool isOpen = s_projects[i] == current;
+        lv_obj_t* r = list_row(s_projects[i].c_str(), isOpen ? "OPEN  " LV_SYMBOL_RIGHT : nullptr,
+                               isOpen ? project_enter_cb : project_pick_cb, (void*)(intptr_t)i);
+        lv_obj_add_event_cb(r, song_focus_cb, LV_EVENT_FOCUSED, (void*)(intptr_t)i);
+        if (!isOpen) continue;
         lv_obj_set_style_border_side(r, LV_BORDER_SIDE_LEFT, 0);
         lv_obj_set_style_border_color(r, kAccent, 0);
         lv_obj_set_style_border_width(r, 3, 0);
@@ -574,23 +675,48 @@ static void fill_projects_from(size_t from)
         lv_obj_set_style_text_color(v, kAccent, 0);
         lv_obj_set_style_text_opa(v, LV_OPA_COVER, 0);
         lv_obj_set_style_text_font(v, &lv_font_montserrat_10, 0);
-        focus = r;
+        open = r;
     }
-    if (to < s_projects.size()) list_row(LV_SYMBOL_DOWN "  More ...", nullptr, projects_page_cb, (void*)(intptr_t)to);
+    if (to < s_projects.size()) edge_row(LV_SYMBOL_DOWN "  ...", true);
+    return open;
+}
+
+/// The songs on the card, the window round the open one: it is marked and
+/// first to the encoder; a click on it goes on to its sequences, on any other
+/// opens that one.
+void fill_projects()
+{
+    s_projects = engine()->projects();
+    const auto it = std::find(s_projects.begin(), s_projects.end(), open_song_name());
+    const size_t at = it == s_projects.end() ? 0 : (size_t)(it - s_projects.begin());
+    s_projBuilding = true;
+    s_projList = s_songList;
+    s_lastSong = at;
+    lv_obj_add_event_cb(s_songList, list_scroll_end_cb, LV_EVENT_SCROLL_END, nullptr);
+    lv_obj_t* focus = fill_project_rows(std::min(at > kSongRows / 2 ? at - kSongRows / 2 : 0, last_from()));
     if (s_projects.empty()) list_note("No songs on the card yet: + NEW starts one.", &lv_font_montserrat_14);
-    if (!focus) return;
-    /* Laid out first: the rows were made this tick and all still sit at the
-     * top, so scrolling to one would not move the list. */
-    lv_obj_update_layout(s_overlay);
-    lv_obj_scroll_to_view(focus, LV_ANIM_OFF);
+    if (focus) {
+        /* Laid out first: the rows were made this tick and all still sit at
+         * the top, so scrolling to one would not move the list. */
+        lv_obj_update_layout(s_overlay);
+        lv_obj_scroll_to_view(focus, LV_ANIM_OFF);
 #ifdef ARR_USE_ENCODER
-    if (s_overlayGroup) lv_group_focus_obj(focus);
+        if (s_overlayGroup) lv_group_focus_obj(focus);
 #endif
+    }
+    s_projBuilding = false;
 }
 
 void project_cb(lv_event_t*)
 {
+    if (!s_overlay) song_edit_cb(nullptr);
+}
+
+void songs_show()
+{
+    if (!engine() || s_overlay) return;
     request_list(Pending::Projects, "Songs");
+    s_songsEntry = s_overlay != nullptr;
 }
 
 /// A library clip onto the selected track, after its last block.
