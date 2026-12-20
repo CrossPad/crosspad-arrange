@@ -260,6 +260,9 @@ void select(int track, int index)
 {
     s_selTrack = track;
     s_selIndex = index;
+    /* A block picked takes the foot; an encoder walk that only passes over
+     * it gives the foot back in enc_focus_cb, which runs after this. */
+    if (index >= 0) s_encOffBlock = false;
     for (int i = 0; i < s_blockCount; ++i) paint_block(s_blocks[i]);
     if (s_seqBlock) {
         /* The seq over the whole song is its track's only block: lit when the
@@ -272,6 +275,7 @@ void select(int track, int index)
     for (int t = 0; t < kTracks; ++t) {
         if (s_heads[t]) lv_obj_set_style_border_width(s_heads[t], t == s_selTrack ? 2 : 0, 0);
     }
+    seqs_paint_keys();
     update_info();
 }
 
@@ -327,6 +331,23 @@ static void block_cb(lv_event_t* e)
     if (lv_event_get_code(e) == LV_EVENT_CLICKED) enter_tools();
 }
 
+bool s_encOffBlock = false;
+
+#ifdef ARR_USE_ENCODER
+void enc_focus_cb(lv_group_t* g)
+{
+    lv_obj_t* f = lv_group_get_focused(g);
+    bool onBlock = f && (f == s_seqBlock || f == s_tools[kBlockTools]);
+    for (int i = 0; i < s_blockCount && !onBlock; ++i) onBlock = f == s_blocks[i].obj;
+    /* Only a turn moves the foot: a finger keeps it on what it picked, and a
+     * focus the code restores (rebuild_group) leaves it where it was. */
+    lv_indev_t* in = lv_indev_active();
+    if (in && lv_indev_get_type(in) == LV_INDEV_TYPE_ENCODER) s_encOffBlock = !onBlock;
+    else if (in || onBlock) s_encOffBlock = false;
+    seqs_paint_keys();
+}
+#endif
+
 static void rebuild_group()
 {
 #ifdef ARR_USE_ENCODER
@@ -338,19 +359,24 @@ static void rebuild_group()
     for (lv_obj_t* k : {s_projBtn, s_mixBtn, s_followBtn, s_editBtn, s_syncBtn, s_quantBtn, s_loopBtn, s_zoomBtn})
         if (k && !lv_obj_has_flag(k, LV_OBJ_FLAG_HIDDEN)) lv_group_add_obj(s_encGroup, k);
     elements_group_add(s_encGroup);
-    seqs_group_add(s_encGroup);
     for (int i = 0; i < s_blockCount; ++i) lv_group_add_obj(s_encGroup, s_blocks[i].obj);
     if (s_seqBlock) lv_group_add_obj(s_encGroup, s_seqBlock);
+    /* CLIP EDIT right after the blocks: shown while the focus is on the one
+     * picked, so the walk off the last block reaches it before the headers
+     * take the foot back for the sequence's keys. */
+    for (int t = kBlockTools; t < (int)(sizeof(s_tools) / sizeof(s_tools[0])); ++t) {
+        if (s_tools[t]) lv_group_add_obj(s_encGroup, s_tools[t]);
+    }
     for (auto* h : s_heads) {
         /* A header that belongs to no track is hidden, and LVGL's group walk
          * skips hidden objects anyway -- but it is not added at all, so the
          * walk does not have to. */
         if (h && !lv_obj_has_flag(h, LV_OBJ_FLAG_HIDDEN)) lv_group_add_obj(s_encGroup, h);
     }
+    /* The sequence's keys after the headers: reached from a header, where
+     * the focus is off any block and they are shown. */
+    seqs_group_add(s_encGroup);
     if (s_addRow && !lv_obj_has_flag(s_addRow, LV_OBJ_FLAG_HIDDEN)) lv_group_add_obj(s_encGroup, s_addRow);
-    for (int t = kBlockTools; t < (int)(sizeof(s_tools) / sizeof(s_tools[0])); ++t) {
-        if (s_tools[t]) lv_group_add_obj(s_encGroup, s_tools[t]);
-    }
     bool alive = false;
     for (uint32_t k = 0; k < lv_group_get_obj_count(s_encGroup); ++k) {
         if (lv_group_get_obj_by_index(s_encGroup, k) == focused) { alive = true; break; }

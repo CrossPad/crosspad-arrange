@@ -155,6 +155,14 @@ void tick_cb(lv_timer_t*)
 {
     auto* se = engine();
     if (!se) return;
+    /* The songs asked for while the card was busy: asked again until it reads them. */
+    if (s_songsEntry && s_loading && s_pending == Pending::None && !elements_list_pending()) {
+        s_pendingGen = se->listGeneration();
+        if (se->requestProjects()) {
+            s_pending = Pending::Projects;
+            lv_label_set_text(s_loading, "Reading the card ...");
+        }
+    }
     if (s_pending != Pending::None && se->listGeneration() != s_pendingGen) {
         const Pending what = s_pending;
         s_pending = Pending::None;
@@ -170,6 +178,7 @@ void tick_cb(lv_timer_t*)
         if (st == crosspad::SongOpState::Busy) return;
         s_opening = false;
         rebuild_timeline();
+        if (seqs_shown()) seqs_show(1);     // picked from the songs: its sequences
         if (st == crosspad::SongOpState::Failed) {
             note( "That song could not be read; it is left untouched on the card.");
         }
