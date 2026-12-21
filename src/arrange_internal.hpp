@@ -83,6 +83,16 @@ inline constexpr CtxKeys kCtxElement = {152, 180, 225};
 inline constexpr int32_t kCtxMoreX   = 270;       ///< where ZOOM stood
 inline constexpr int32_t kCrumbsW    = kCtxElement.follow - 4 - 6;   ///< from the row's left edge to FOLLOW
 
+/* The area the screens are laid out on: the export's 320 x 200, or larger
+ * (the simulator's 16:9 fullscreen); set by Arrange_create(). ax() and aw()
+ * stretch an export x and width by the width; g_areaDH is the extra height,
+ * which the lanes and the lists take, the key rows staying at the bottom.
+ * On 320 x 200 they give the export's numbers. */
+extern int32_t g_areaW;
+extern int32_t g_areaDH;
+inline int32_t ax(int32_t x) { return x * g_areaW / 320; }
+inline int32_t aw(int32_t x, int32_t w) { return ax(x + w) - ax(x); }
+
 /* Zoom: pixels per bar -- a whole song on one screen, phrases, single beats
  * (UX 2000 section 7.3: three levels). */
 inline constexpr int32_t  kZoomPx[] = {3, 12, 48};
@@ -104,6 +114,8 @@ inline constexpr int32_t  kLaneH    = 28;     // the export's 31, less the ruler
  * does not have already pushes this block 14 px down; it must not also push
  * it into the keys. */
 inline constexpr int32_t  kLaneGap  = 2;
+/// Lanes on screen: kShownTracks, and one more for every lane's height the area adds.
+inline int shown_tracks() { return kShownTracks + (int)(g_areaDH / (kLaneH + kLaneGap)); }
 /* 80: the export's track head, variant A -- the number in its type's colour,
  * S, M and a seq track's ARM on its line, the name under them. The lanes start on its LANE_X 88
  * and end before the meters, on 302. */

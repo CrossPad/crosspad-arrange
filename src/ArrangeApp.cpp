@@ -185,6 +185,8 @@ std::string track_title(const crosspad::AudioSong& song, int t)
 }
 
 lv_obj_t* s_root = nullptr;
+int32_t g_areaW = 320;
+int32_t g_areaDH = 0;
 lv_obj_t* s_timeline = nullptr;
 lv_obj_t* s_playhead = nullptr;
 lv_obj_t* s_projLabel = nullptr;
@@ -514,6 +516,10 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_encGroup);
 #endif
 
+    lv_obj_update_layout(parent);
+    g_areaW = LV_MAX(320, lv_obj_get_content_width(parent));
+    g_areaDH = LV_MAX(0, lv_obj_get_content_height(parent) - 200);
+
     s_root = lv_obj_create(parent);
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_root, kBg, 0);
@@ -530,39 +536,39 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
      * No back button and no PLAY: back is the power button's click, and the
      * transport is the bar above. ZOOM takes the place the two zoom keys had
      * on the tool row, which is where the export puts it. */
-    s_projBtn = make_button(s_root, 52, "", project_cb);
-    place(s_projBtn, 6, ARR_Y(35));
+    s_projBtn = make_button(s_root, aw(6, 52), "", project_cb);
+    place(s_projBtn, ax(6), ARR_Y(35));
     s_projLabel = lv_obj_get_child(s_projBtn, 0);
     lv_label_set_long_mode(s_projLabel, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(s_projLabel, 46);
+    lv_obj_set_width(s_projLabel, aw(6, 52) - 6);
     lv_obj_set_style_text_align(s_projLabel, LV_TEXT_ALIGN_CENTER, 0);
 
     /* MIX beside the song, where the export's dim "18 bars" was: the
      * tracks' desk one press away (it was only a long press on a track's
      * button), and the position is the top bar's anyway. */
-    s_mixBtn = make_button(s_root, 36, "MIX", mix_cb);
-    place(s_mixBtn, 62, ARR_Y(35));
+    s_mixBtn = make_button(s_root, aw(62, 36), "MIX", mix_cb);
+    place(s_mixBtn, ax(62), ARR_Y(35));
 
     /* EDIT here is the timeline's: the loop region, copy / paste, merging,
      * the song's length, a clip from the library (edit_cb). The key at the
      * foot is the clip's (clip_edit_cb). */
     /* FOLLOW, an arrow beside the position it follows; the keys after it a
      * little narrower than the export's, to make the room. */
-    s_followBtn = make_button(s_root, 22, LV_SYMBOL_RIGHT, follow_cb);
-    place(s_followBtn, kCtxSong.follow, ARR_Y(35));
-    s_editBtn = make_button(s_root, 34, "EDIT", edit_cb);
+    s_followBtn = make_button(s_root, aw(kCtxSong.follow, 22), LV_SYMBOL_RIGHT, follow_cb);
+    place(s_followBtn, ax(kCtxSong.follow), ARR_Y(35));
+    s_editBtn = make_button(s_root, aw(128, 34), "EDIT", edit_cb);
     lv_obj_add_event_cb(s_editBtn, edit_hold_cb, LV_EVENT_LONG_PRESSED, nullptr);   // held: undo
-    place(s_editBtn, 128, ARR_Y(35));
-    s_syncBtn = make_button(s_root, 34, "SYNC", sync_cb);
-    place(s_syncBtn, 166, ARR_Y(35));
+    place(s_editBtn, ax(128), ARR_Y(35));
+    s_syncBtn = make_button(s_root, aw(166, 34), "SYNC", sync_cb);
+    place(s_syncBtn, ax(166), ARR_Y(35));
     /* Q: what a REC or DUB here snaps to, the Sequencer's own setting --
      * on this screen too, so a take is not a trip to the seq view first. */
-    s_quantBtn = make_button(s_root, 34, "1/16", quant_cb);
-    place(s_quantBtn, 204, ARR_Y(35));
-    s_loopBtn = make_button(s_root, 34, "LOOP", loop_cb);
-    place(s_loopBtn, kCtxSong.loop, ARR_Y(35));
-    s_zoomBtn = make_button(s_root, 34, "ZOOM", zoom_cycle_cb);
-    place(s_zoomBtn, kCtxSong.zoom, ARR_Y(35));
+    s_quantBtn = make_button(s_root, aw(204, 34), "1/16", quant_cb);
+    place(s_quantBtn, ax(204), ARR_Y(35));
+    s_loopBtn = make_button(s_root, aw(kCtxSong.loop, 34), "LOOP", loop_cb);
+    place(s_loopBtn, ax(kCtxSong.loop), ARR_Y(35));
+    s_zoomBtn = make_button(s_root, aw(kCtxSong.zoom, 34), "ZOOM", zoom_cycle_cb);
+    place(s_zoomBtn, ax(kCtxSong.zoom), ARR_Y(35));
     elements_build_crumbs(s_root);
 
     /* ── lanes: the track buttons fixed, the timeline scrolling beside them ──
@@ -573,7 +579,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     lv_obj_t* body = lv_obj_create(s_root);
     lv_obj_remove_style_all(body);
     place(body, 4, ARR_Y(62));
-    lv_obj_set_size(body, 312, kBodyH);
+    lv_obj_set_size(body, g_areaW - 8, kBodyH + g_areaDH);
     lv_obj_set_scroll_dir(body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
@@ -681,8 +687,8 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     /* Over the lanes, through which a touch goes: it says, it does not ask. */
     s_procBox = lv_obj_create(s_root);
     lv_obj_remove_style_all(s_procBox);
-    lv_obj_set_size(s_procBox, 220, 40);
-    place(s_procBox, 50, ARR_Y(110));
+    lv_obj_set_size(s_procBox, aw(50, 220), 40);
+    place(s_procBox, ax(50), ARR_Y(110) + g_areaDH / 2);
     lv_obj_add_flag(s_procBox, LV_OBJ_FLAG_FLOATING);
     lv_obj_add_flag(s_procBox, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(s_procBox, LV_OBJ_FLAG_CLICKABLE);
@@ -706,7 +712,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     lv_obj_remove_style_all(s_addRow);
     lv_obj_add_flag(s_addRow, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_add_flag(s_addRow, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-    lv_obj_set_size(s_addRow, 312, kLaneH);
+    lv_obj_set_size(s_addRow, g_areaW - 8, kLaneH);
     place(s_addRow, 0, kRulerH + 4);
     lv_obj_set_style_radius(s_addRow, 4, 0);
     lv_obj_set_style_bg_color(s_addRow, kLane, 0);
@@ -779,7 +785,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         }
         s_meterWell[t] = well;
     }
-    size_lanes(kShownTracks);
+    size_lanes(shown_tracks());
     /* Over the timeline and the meters, made after it: a sibling drawn
      * later covers it, and the add row was a strip of outline under the
      * timeline's panel. */
@@ -794,8 +800,8 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
      * could do. */
     constexpr int32_t kToolW = 74, kToolPitch = 78, kToolH = 28;
     s_tools[0] = lv_CreateEditableButton(s_root);
-    lv_obj_set_size(s_tools[0], kToolW, kToolH);
-    place(s_tools[0], 6, ARR_Y(204));
+    lv_obj_set_size(s_tools[0], aw(6, kToolW), kToolH);
+    place(s_tools[0], ax(6), ARR_Y(204) + g_areaDH);
     lv_obj_set_style_pad_all(s_tools[0], 0, 0);
     lv_obj_set_style_radius(s_tools[0], 4, 0);
     lv_obj_set_style_shadow_width(s_tools[0], 0, 0);
@@ -819,9 +825,10 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         { "CLIP EDIT", clip_edit_cb },
     };
     for (int i = 0; i < 3; ++i) {
-        s_tools[i + 1] = tool_button(s_root, kToolW, kTools[i].text, kTools[i].cb);
+        const int32_t x = 6 + (i + 1) * kToolPitch;
+        s_tools[i + 1] = tool_button(s_root, aw(x, kToolW), kTools[i].text, kTools[i].cb);
         lv_obj_set_height(s_tools[i + 1], kToolH);
-        place(s_tools[i + 1], 6 + (i + 1) * kToolPitch, ARR_Y(204));
+        place(s_tools[i + 1], ax(x), ARR_Y(204) + g_areaDH);
     }
     /* Two words: the size MOVE is set in. */
     lv_obj_set_style_text_font(lv_obj_get_child(s_tools[3], 0), &lv_font_montserrat_10, 0);

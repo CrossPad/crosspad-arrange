@@ -25,6 +25,8 @@ constexpr int32_t     kCrumbMidW      = 52;
 constexpr int32_t     kSepW           = 6;
 constexpr int32_t     kCrumbPad       = 4;      ///< a crumb's text, less its key
 constexpr int32_t     kMoreKeyW       = 42;     ///< ZOOM's width, the place it takes
+/// The breadcrumbs' row: from the row's left edge to FOLLOW, as the area lays it out.
+int32_t crumbs_w() { return ax(kCtxElement.follow) - 4 - 6; }
 constexpr int32_t     kGlyphW         = 7;      ///< the layers glyph at an element block's left
 constexpr int32_t     kGlyphBarH      = 2;
 constexpr int32_t     kGlyphGap       = 2;
@@ -222,9 +224,9 @@ void layout_context_row(bool inside)
         else        lv_obj_add_flag(s_moreKey, LV_OBJ_FLAG_HIDDEN);
     }
     const CtxKeys& k = inside ? kCtxElement : kCtxSong;
-    if (s_followBtn) lv_obj_set_x(s_followBtn, k.follow);
-    if (s_loopBtn)   lv_obj_set_x(s_loopBtn, k.loop);
-    if (s_zoomBtn)   lv_obj_set_x(s_zoomBtn, k.zoom);
+    if (s_followBtn) lv_obj_set_x(s_followBtn, ax(k.follow));
+    if (s_loopBtn)   lv_obj_set_x(s_loopBtn, ax(k.loop));
+    if (s_zoomBtn)   lv_obj_set_x(s_zoomBtn, ax(k.zoom));
 }
 
 // ── the engine's list of elements ──────────────────────────────────────────
@@ -576,16 +578,16 @@ void elements_build_crumbs(lv_obj_t* parent)
 {
     s_crumbRow = lv_obj_create(parent);
     lv_obj_remove_style_all(s_crumbRow);
-    lv_obj_set_size(s_crumbRow, kCrumbsW, kCrumbH);
+    lv_obj_set_size(s_crumbRow, crumbs_w(), kCrumbH);
     lv_obj_set_pos(s_crumbRow, 6, ARR_Y(35));
     lv_obj_remove_flag(s_crumbRow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(s_crumbRow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_crumbRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_flag(s_crumbRow, LV_OBJ_FLAG_HIDDEN);
     /* EDIT, where ZOOM stood: the song's own EDIT is hidden inside an element. */
-    s_moreKey = make_button(parent, kMoreKeyW, "...", edit_cb);
+    s_moreKey = make_button(parent, aw(kCtxMoreX, kMoreKeyW), "...", edit_cb);
     lv_obj_set_style_text_font(lv_obj_get_child(s_moreKey, 0), &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(s_moreKey, kCtxMoreX, ARR_Y(35));
+    lv_obj_set_pos(s_moreKey, ax(kCtxMoreX), ARR_Y(35));
     lv_obj_add_flag(s_moreKey, LV_OBJ_FLAG_HIDDEN);
     s_crumbKey = kCrumbKeyNone;
 }
@@ -618,7 +620,7 @@ void elements_refresh_crumbs()
     }
     for (size_t k = first; k < n; ++k) {
         const bool last = k == n - 1;
-        const int32_t w = last ? std::max<int32_t>(kCrumbMoreW, kCrumbsW - used)
+        const int32_t w = last ? std::max<int32_t>(kCrumbMoreW, crumbs_w() - used)
                         : k == 0 ? kCrumbSongW : kCrumbMidW;
         make_crumb(s_crumbRow, w, k == 0 ? std::string("SONG") : level_title(path[k]), (int)k, last);
         used += w;

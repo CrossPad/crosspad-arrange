@@ -958,10 +958,10 @@ static void merge_tracks_cb(lv_event_t*)
         else                  std::snprintf(buf, sizeof(buf), "Merge tracks, the whole song");
         where = buf;
     }
-    int shown = kShownTracks;   // the tracks in use, and the empty ones up to four
+    int shown = shown_tracks();   // the tracks in use, and the empty ones up to four
     {
         std::lock_guard<std::recursive_mutex> l(se->songMutex());
-        shown = std::max(se->song().usedTracks(), kShownTracks);
+        shown = std::max(se->song().usedTracks(), shown_tracks());
     }
     close_overlay();
     overlay_list(where.c_str());

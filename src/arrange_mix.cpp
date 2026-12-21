@@ -450,10 +450,10 @@ void mix_cb(lv_event_t*)
     auto* se = engine();
     if (!se || s_overlay) return;
     crosspad::SongTrack tracks[kTracks];
-    int shown = kShownTracks;   // the tracks in use, and the empty ones up to four
+    int shown = shown_tracks();   // the tracks in use, and the empty ones up to four
     {
         std::lock_guard<std::recursive_mutex> l(se->songMutex());
-        shown = std::max(se->song().usedTracks(), kShownTracks);
+        shown = std::max(se->song().usedTracks(), shown_tracks());
         for (int t = 0; t < kTracks; ++t) {
             const auto& src = se->song().tracks[t];
             tracks[t].inUse = src.inUse;

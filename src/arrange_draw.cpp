@@ -568,10 +568,10 @@ void rebuild_timeline()
      * usedTracks()" are the same set. */
     const int used = song.usedTracks();
     /* The lanes in use, and the empty ones under them up to a screenful. */
-    const int lanes = std::max(used, kShownTracks);
+    const int lanes = std::max(used, shown_tracks());
     /* Drawn blocks per track: a long track must not use up the ones the others need. */
     const int perTrack = kMaxBlocks / lanes;
-    size_lanes(std::max(used < kTracks ? used + 1 : used, kShownTracks));
+    size_lanes(std::max(used < kTracks ? used + 1 : used, shown_tracks()));
     s_seqBlock = nullptr;
     s_seqBlockTrack = -1;
     for (int tr = 0; tr < used; ++tr) {

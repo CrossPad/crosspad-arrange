@@ -38,7 +38,11 @@ constexpr int kGrid[16] = {12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3}
 constexpr int kSlots = AudioSong::kSeqSlots;
 constexpr const char* kPadLogic = "ArrangeSeqs";
 constexpr int32_t kKeysY = 154, kKeysH = 42;   // root y: the screen's 194 under the 40 px bar
-constexpr int kRows = 3;
+constexpr int kRows = 3;             ///< the song's rows on the export's 320 x 200
+constexpr int kMaxRows = 8;
+/* On a larger area (arrange_internal.hpp): more rows, taller tiles. */
+int song_rows() { return std::min(kMaxRows, kRows + (int)(g_areaDH / 38)); }
+int32_t tile_w() { return aw(4, 75); }
 constexpr uint32_t kTickMs = 40;
 /* LENGTH's taps: the lengths a part usually has. */
 constexpr uint16_t kTapBars[] = {1, 2, 4, 8, 16, 32, 64};
@@ -82,12 +86,12 @@ struct Ui {
     lv_obj_t* efBadge = nullptr;
     lv_obj_t* song = nullptr;
     lv_obj_t* strip = nullptr;
-    lv_obj_t* row[kRows] = {};
-    lv_obj_t* rPad[kRows] = {};
-    lv_obj_t* rName[kRows] = {};
-    lv_obj_t* rPlay[kRows] = {};
-    lv_obj_t* rRep[kRows] = {};
-    lv_obj_t* rProg[kRows] = {};
+    lv_obj_t* row[kMaxRows] = {};
+    lv_obj_t* rPad[kMaxRows] = {};
+    lv_obj_t* rName[kMaxRows] = {};
+    lv_obj_t* rPlay[kMaxRows] = {};
+    lv_obj_t* rRep[kMaxRows] = {};
+    lv_obj_t* rProg[kMaxRows] = {};
     lv_obj_t* sbThumb = nullptr;
     lv_obj_t* keys = nullptr;
     lv_obj_t* pop = nullptr;
@@ -248,7 +252,7 @@ void key_cb(lv_event_t* e);
 void soft_keys(const char* const* text, const uint32_t* fg, int n, int primary)
 {
     lv_obj_clean(U.keys);
-    const int32_t w = (312 - (n - 1) * 4) / n;
+    const int32_t w = (g_areaW - 8 - (n - 1) * 4) / n;
     for (int i = 0; i < n; ++i) {
         lv_obj_t* b = box(U.keys, i * (w + 4), 0, w, kKeysH, 6, i == primary ? LIME : PANEL);
         tap(b, key_cb, i);
@@ -279,8 +283,9 @@ void keep_row_visible()
 {
     const int n = (int)M.order.size();
     if (s_rsel < s_rtop) s_rtop = s_rsel;
-    if (s_rsel > s_rtop + kRows - 1) s_rtop = s_rsel - (kRows - 1);
-    s_rtop = std::max(0, std::min(s_rtop, n > kRows ? n - kRows : 0));
+    const int rows = song_rows();
+    if (s_rsel > s_rtop + rows - 1) s_rtop = s_rsel - (rows - 1);
+    s_rtop = std::max(0, std::min(s_rtop, n > rows ? n - rows : 0));
 }
 
 /// A pad in the planner: the sequence below the selected row, or one more
@@ -669,7 +674,7 @@ void render_grid()
             show(U.tDot[k][d], d < dots);
             lv_obj_set_style_bg_color(U.tDot[k][d], C(pl ? INK : c), 0);
         }
-        if (pl) lv_obj_set_width(U.tProg[k], (int32_t)(75 * s_st.frac));
+        if (pl) lv_obj_set_width(U.tProg[k], (int32_t)(tile_w() * s_st.frac));
     }
     char q[16];
     std::snprintf(q, sizeof q, "Q · %s", used(s_sel) ? kLaunchName[(int)M.seqs[s_sel].launch % 4] : "1 BAR");
@@ -783,7 +788,7 @@ void render_song(bool keys = true)
     lv_obj_invalidate(U.strip);
     const int n = (int)M.order.size();
     const bool songPlays = s_st.playing && s_st.mode == 2;
-    for (int v = 0; v < kRows; ++v) {
+    for (int v = 0; v < song_rows(); ++v) {
         const int i = s_rtop + v;
         lv_obj_t* r = U.row[v];
         if (i >= n) {
@@ -818,15 +823,16 @@ void render_song(bool keys = true)
         show(U.rPlay[v], pl);
         if (pl) set_text_fmt(U.rPlay[v], LV_SYMBOL_PLAY " %d / %d", s_st.pass + 1, en.repeat);
         show(U.rProg[v], pl);
-        if (pl) lv_obj_set_width(U.rProg[v], (int32_t)(304 * ((float)s_st.pass + s_st.frac) / std::max<int>(en.repeat, 1)));
+        if (pl) lv_obj_set_width(U.rProg[v], (int32_t)((g_areaW - 16) * ((float)s_st.pass + s_st.frac) / std::max<int>(en.repeat, 1)));
         lv_obj_set_style_bg_color(U.rRep[v], C(en.repeat > 1 ? LIME : WELL), 0);
         lv_obj_t* rl = lv_obj_get_child(U.rRep[v], 0);
         set_text_fmt(rl, "x%d", en.repeat);
         lv_obj_set_style_text_color(rl, C(en.repeat > 1 ? INK : DIM), 0);
     }
-    const int shown = std::max(n, kRows);
-    lv_obj_set_height(U.sbThumb, 112 * kRows / shown);
-    lv_obj_set_y(U.sbThumb, 112 * s_rtop / shown);
+    const int rows = song_rows(), shown = std::max(n, rows);
+    const int32_t sbH = rows * 38 - 2;   // 112 on the export
+    lv_obj_set_height(U.sbThumb, sbH * rows / shown);
+    lv_obj_set_y(U.sbThumb, sbH * s_rtop / shown);
     if (!keys) return;
     const char* t[4] = {LV_SYMBOL_UP, LV_SYMBOL_DOWN, "DEL", "SEQS"};
     static const uint32_t fg[4] = {TXT, TXT, RED, LIME};
@@ -925,7 +931,7 @@ void tick(lv_timer_t*)
     s_st = st;
     if (big) render();
     else if (s_view == View::Grid && s_st.playing && used(s_st.slot) && U.tProg[s_st.slot])
-        lv_obj_set_width(U.tProg[s_st.slot], (int32_t)(75 * s_st.frac));
+        lv_obj_set_width(U.tProg[s_st.slot], (int32_t)(tile_w() * s_st.frac));
     else if (s_view == View::Song) render_song(false);
 #ifdef ARR_USE_ENCODER
     /* A long press drops edit mode; the knob is only ever turned. */
@@ -938,14 +944,17 @@ void tick(lv_timer_t*)
 void build()
 {
     if (U.root || !s_root) return;
-    U.root = box(s_root, 0, 0, 320, 200, 0, BG);
+    U.root = box(s_root, 0, 0, g_areaW, 200 + g_areaDH, 0, BG);
     lv_obj_add_flag(U.root, LV_OBJ_FLAG_CLICKABLE);   // the lanes under it take no touch
 
     /* SEQS: 4 x 4 tiles in pad order. */
-    U.grid = box(U.root, 0, 0, 320, 150, 0, BG);
+    const int32_t bodyH = 150 + g_areaDH;
+    U.grid = box(U.root, 0, 0, g_areaW, bodyH, 0, BG);
+    const int32_t tH = 34 + g_areaDH / 4, tStep = tH + 3;
     for (int g = 0; g < kSlots; ++g) {
         const int k = kGrid[g];
-        lv_obj_t* t = box(U.grid, 4 + (g % 4) * 79, 4 + (g / 4) * 37, 75, 34, 6, BG);
+        const int32_t tx = 4 + (g % 4) * 79;
+        lv_obj_t* t = box(U.grid, ax(tx), 4 + (g / 4) * tStep, aw(tx, 75), tH, 6, BG);
         U.tile[k] = t;
         tap(t, tile_cb, k);
         lv_obj_set_style_clip_corner(t, true, 0);
@@ -953,23 +962,25 @@ void build()
         lv_obj_set_pos(U.tNum[k], 6, 3);
         U.tBars[k] = label(t, &lv_font_montserrat_10, DIM, "");
         lv_obj_align(U.tBars[k], LV_ALIGN_TOP_RIGHT, -6, 3);
-        U.tNext[k] = box(t, 43, 3, 29, 12, 3, AMB);
+        U.tNext[k] = box(t, aw(tx, 75) - 32, 3, 29, 12, 3, AMB);
         lv_obj_center(label(U.tNext[k], &lv_font_montserrat_10, INK, "NEXT"));
         U.tName[k] = label(t, &lv_font_montserrat_14, TXT, "");
         lv_obj_set_pos(U.tName[k], 6, 14);
-        lv_obj_set_width(U.tName[k], 64);
+        lv_obj_set_width(U.tName[k], aw(tx, 75) - 11);
         lv_label_set_long_mode(U.tName[k], LV_LABEL_LONG_DOT);
-        for (int d = 0; d < 6; ++d) U.tDot[k][d] = box(t, 6 + d * 5, 30, 3, 2, 0, TXT);
-        U.tProg[k] = box(t, 0, 32, 0, 2, 0, INK);
+        for (int d = 0; d < 6; ++d) U.tDot[k][d] = box(t, 6 + d * 5, tH - 4, 3, 2, 0, TXT);
+        U.tProg[k] = box(t, 0, tH - 2, 0, 2, 0, INK);
         U.tPlus[k] = label(t, &lv_font_montserrat_14, DIM, "+");
         lv_obj_center(U.tPlus[k]);
     }
 
     /* EDIT: six tiles. */
     static const char* const kTiles[6] = {"NAME", "LENGTH", "COLOR", "PAD", "LAUNCH", "THEN"};
-    U.edit = box(U.root, 0, 0, 320, 150, 0, BG);
+    U.edit = box(U.root, 0, 0, g_areaW, bodyH, 0, BG);
+    const int32_t fH = 46 + g_areaDH / 3;
     for (int i = 0; i < 6; ++i) {
-        lv_obj_t* f = box(U.edit, 4 + (i % 2) * 158, 4 + (i / 2) * 50, 154, 46, 6, PANEL);
+        const int32_t fx = 4 + (i % 2) * 158;
+        lv_obj_t* f = box(U.edit, ax(fx), 4 + (i / 2) * (fH + 4), aw(fx, 154), fH, 6, PANEL);
         U.ef[i] = f;
         tap(f, ef_cb, i);
         lv_obj_set_pos(label(f, &lv_font_montserrat_10, DIM, kTiles[i]), 9, 6);
@@ -992,15 +1003,16 @@ void build()
     }
 
     /* SONG: the strip, three rows, a scroll bar. */
-    U.song = box(U.root, 0, 0, 320, 150, 0, BG);
+    U.song = box(U.root, 0, 0, g_areaW, bodyH, 0, BG);
     U.strip = lv_obj_create(U.song);
     lv_obj_remove_style_all(U.strip);
     lv_obj_set_pos(U.strip, 4, 4);
-    lv_obj_set_size(U.strip, 312, 26);
+    lv_obj_set_size(U.strip, g_areaW - 8, 26);
     lv_obj_add_event_cb(U.strip, strip_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
     tap(U.strip, strip_cb, 0);
-    for (int v = 0; v < kRows; ++v) {
-        lv_obj_t* r = box(U.song, 4, 38 + v * 38, 304, 36, 6, PANEL);
+    const int32_t rowW = g_areaW - 16;   // 304 on the export
+    for (int v = 0; v < song_rows(); ++v) {
+        lv_obj_t* r = box(U.song, 4, 38 + v * 38, rowW, 36, 6, PANEL);
         U.row[v] = r;
         tap(r, row_cb, v);
         lv_obj_set_style_clip_corner(r, true, 0);
@@ -1008,25 +1020,25 @@ void build()
         lv_obj_center(label(U.rPad[v], &lv_font_montserrat_14, INK, ""));
         U.rName[v] = label(r, &lv_font_montserrat_16, TXT, "");
         lv_obj_set_pos(U.rName[v], 46, 8);
-        lv_obj_set_width(U.rName[v], 100);
+        lv_obj_set_width(U.rName[v], 100 + (rowW - 304) / 2);
         lv_label_set_long_mode(U.rName[v], LV_LABEL_LONG_DOT);
         U.rPlay[v] = label(r, &lv_font_montserrat_10, MINT, "");
-        lv_obj_set_pos(U.rPlay[v], 150, 12);
-        U.rRep[v] = box(r, 244, 4, 56, 28, 5, WELL);
+        lv_obj_set_pos(U.rPlay[v], 150 + (rowW - 304) / 2, 12);
+        U.rRep[v] = box(r, rowW - 60, 4, 56, 28, 5, WELL);
         lv_obj_center(label(U.rRep[v], &lv_font_montserrat_16, DIM, ""));
         tap(U.rRep[v], rep_cb, v);
         U.rProg[v] = box(r, 0, 34, 0, 2, 0, MINT);
     }
-    lv_obj_t* sb = box(U.song, 312, 38, 3, 112, 2, WELL);
+    lv_obj_t* sb = box(U.song, g_areaW - 8, 38, 3, song_rows() * 38 - 2, 2, WELL);
     U.sbThumb = box(sb, 0, 0, 3, 40, 2, DIM);
 
     U.keys = lv_obj_create(U.root);
     lv_obj_remove_style_all(U.keys);
-    lv_obj_set_pos(U.keys, 4, kKeysY);
-    lv_obj_set_size(U.keys, 312, kKeysH);
+    lv_obj_set_pos(U.keys, 4, kKeysY + g_areaDH);
+    lv_obj_set_size(U.keys, g_areaW - 8, kKeysH);
     lv_obj_remove_flag(U.keys, LV_OBJ_FLAG_SCROLLABLE);
 
-    U.pop = box(U.root, 70, 50, 180, 50, 8, 0x0E0F11);
+    U.pop = box(U.root, (g_areaW - 180) / 2, 50 + g_areaDH / 2, 180, 50, 8, 0x0E0F11);
     ring(U.pop, 0x3A3F46, 1);
     U.popTitle = label(U.pop, &lv_font_montserrat_10, DIM, "");
     lv_obj_set_pos(U.popTitle, 12, 7);
@@ -1257,15 +1269,16 @@ void seqs_build_keys(lv_obj_t* parent)
     constexpr int32_t kToolW = 74, kToolPitch = 78, kToolH = 28;
     static const char* const kText[4] = {LV_SYMBOL_LEFT, "", LV_SYMBOL_RIGHT, "SEQS"};
     for (int i = 0; i < 4; ++i) {
-        lv_obj_t* b = make_button(parent, kToolW, kText[i], lane_key_cb, (void*)(intptr_t)i);
+        const int32_t x = 6 + i * kToolPitch;
+        lv_obj_t* b = make_button(parent, aw(x, kToolW), kText[i], lane_key_cb, (void*)(intptr_t)i);
         lv_obj_set_height(b, kToolH);
-        lv_obj_set_pos(b, 6 + i * kToolPitch, ARR_Y(204));
+        lv_obj_set_pos(b, ax(x), ARR_Y(204) + g_areaDH);
         if (i == 3) lv_obj_set_style_text_color(lv_obj_get_child(b, 0), kAccent, 0);
         lv_obj_t* l = lv_obj_get_child(b, 0);
         if (i == 1) {
             lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
             lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(l, kToolW - 6);
+            lv_obj_set_width(l, aw(6 + i * kToolPitch, kToolW) - 6);
             lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         }
         U.laneKey[i] = b;
