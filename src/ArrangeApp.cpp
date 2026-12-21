@@ -238,6 +238,45 @@ const lv_image_dsc_t* snowflake_image()
     }
     return &dsc;
 }
+
+/* The same snowflake above UI scale 1, where the 13 px bitmap would show as
+ * blocks: three lines through the centre and a V on each of the six arms. */
+lv_obj_t* snowflake_lines(lv_obj_t* parent, lv_color_t color)
+{
+    /* Design px; lv_line keeps the pointer, so the scaled points are static. */
+    static const float kPts[][2] = {
+        {6, 0},     {6, 12},                                     // the three axes
+        {0.8f, 3},  {11.2f, 9},
+        {0.8f, 9},  {11.2f, 3},
+        {4, 1},     {6, 3},     {8, 1},                          // a V per arm
+        {4, 11},    {6, 9},     {8, 11},
+        {0.6f, 5.2f},  {3.4f, 4.5f},  {2.7f, 1.7f},
+        {9.3f, 1.7f},  {8.6f, 4.5f},  {11.4f, 5.2f},
+        {11.4f, 6.8f}, {8.6f, 7.5f},  {9.3f, 10.3f},
+        {2.7f, 10.3f}, {3.4f, 7.5f},  {0.6f, 6.8f},
+    };
+    static const uint8_t kRuns[] = {2, 2, 2, 3, 3, 3, 3, 3, 3};
+    static lv_point_precise_t s_pts[sizeof(kPts) / sizeof(kPts[0])];
+    const float k = cp_ui_scale();
+    for (size_t i = 0; i < sizeof(kPts) / sizeof(kPts[0]); ++i) {
+        s_pts[i].x = static_cast<lv_value_precise_t>(kPts[i][0] * k + 0.5f);
+        s_pts[i].y = static_cast<lv_value_precise_t>(kPts[i][1] * k + 0.5f);
+    }
+    lv_obj_t* box = lv_obj_create(parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, CP_S(13), CP_S(13));
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    size_t at = 0;
+    for (uint8_t n : kRuns) {
+        lv_obj_t* line = lv_line_create(box);
+        lv_line_set_points(line, &s_pts[at], n);
+        lv_obj_set_style_line_width(line, CP_S(1), 0);
+        lv_obj_set_style_line_rounded(line, true, 0);
+        lv_obj_set_style_line_color(line, color, 0);
+        at += n;
+    }
+    return box;
+}
 lv_obj_t* s_headMute[kTracks] = {};
 lv_obj_t* s_headSolo[kTracks] = {};
 lv_obj_t* s_headArm[kTracks] = {};   ///< ARM: REC takes onto the track (its pads, or its input)
@@ -626,11 +665,15 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         lv_obj_set_pos(name, CP_S(5), CP_S(11));            // 17 px of line in a 28 px lane
         /* Frozen: the snowflake where the name began, the name after it
          * (rebuild_timeline()). */
-        lv_obj_t* ice = lv_image_create(h);
-        lv_image_set_src(ice, snowflake_image());
-        cp_image_scale(ice);
-        lv_obj_set_style_image_recolor(ice, kIce, 0);
-        lv_obj_set_style_image_recolor_opa(ice, LV_OPA_COVER, 0);
+        lv_obj_t* ice;
+        if (cp_ui_scale() > 1.0f) {
+            ice = snowflake_lines(h, kIce);
+        } else {
+            ice = lv_image_create(h);
+            lv_image_set_src(ice, snowflake_image());
+            lv_obj_set_style_image_recolor(ice, kIce, 0);
+            lv_obj_set_style_image_recolor_opa(ice, LV_OPA_COVER, 0);
+        }
         lv_obj_set_pos(ice, CP_S(5), CP_S(13));
         lv_obj_remove_flag(ice, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(ice, LV_OBJ_FLAG_HIDDEN);

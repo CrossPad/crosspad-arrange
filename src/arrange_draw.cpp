@@ -813,7 +813,10 @@ void rebuild_timeline()
             if (s_headIce[t]) {
                 if (ice) lv_obj_remove_flag(s_headIce[t], LV_OBJ_FLAG_HIDDEN);
                 else     lv_obj_add_flag(s_headIce[t], LV_OBJ_FLAG_HIDDEN);
-                lv_obj_set_style_image_opa(s_headIce[t], frozen ? LV_OPA_COVER : LV_OPA_50, 0);
+                const lv_opa_t iceOpa = frozen ? LV_OPA_COVER : LV_OPA_50;
+                /* The bitmap at scale 1, the drawn lines above it. */
+                if (cp_ui_scale() > 1.0f) lv_obj_set_style_opa(s_headIce[t], iceOpa, 0);
+                else                      lv_obj_set_style_image_opa(s_headIce[t], iceOpa, 0);
             }
             const bool mon = track_monitored(song, t);
             if (s_headMon[t]) {
