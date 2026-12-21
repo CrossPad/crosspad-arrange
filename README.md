@@ -26,6 +26,7 @@ GPL-3.0-or-later — see [LICENSE](LICENSE).
 
 ## Changelog
 
+- **0.44.1**: its view state lives in PSRAM, leaving internal RAM to WiFi
 - **0.44.0**: Sequences: sixteen song parts on the pads, plus a song planner
 - **0.43.2**: EDIT opens on the most used tools
 - **0.43.1**: fix: a Pitch sound that loads slowly is no longer reported early
