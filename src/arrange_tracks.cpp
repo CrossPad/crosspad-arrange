@@ -2,6 +2,7 @@
 // its input and bounce sheets, a kit track's kit.
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 
 namespace arrange_ui {
 
@@ -41,7 +42,7 @@ static lv_obj_t* sheet_text(lv_obj_t* parent, int32_t x, int32_t y, const char* 
                      const lv_font_t* font, lv_color_t col)
 {
     lv_obj_t* l = lv_label_create(parent);
-    lv_obj_set_pos(l, x, y);
+    lv_obj_set_pos(l, CP_S(x), CP_S(y));
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, col, 0);
     lv_label_set_text(l, text);
@@ -57,16 +58,16 @@ static lv_obj_t* sheet_card(int32_t x, const char* tag, const char* name, const 
 {
     lv_obj_t* c = lv_button_create(s_overlay);
     lv_obj_remove_style_all(c);
-    lv_obj_set_pos(c, x, ARR_Y(74));
-    lv_obj_set_size(c, 152, 96);
-    lv_obj_set_style_radius(c, 6, 0);
+    lv_obj_set_pos(c, CP_S(x), CP_S(ARR_Y(74)));
+    lv_obj_set_size(c, CP_S(152), CP_S(96));
+    lv_obj_set_style_radius(c, CP_S(6), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(c, kPanel, 0);
     lv_obj_set_style_bg_color(c, lv_color_lighten(kPanel, 40), LV_STATE_PRESSED);
     lv_obj_set_style_border_color(c, col, 0);
-    lv_obj_set_style_border_width(c, enabled ? 2 : 1, 0);
+    lv_obj_set_style_border_width(c, CP_S(enabled ? 2 : 1), 0);
     lv_obj_set_style_outline_color(c, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(c, 2, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(c, CP_S(2), LV_STATE_FOCUS_KEY);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     sheet_text(c, 10, 8, tag, &lv_font_montserrat_10, col);
     sheet_text(c, 10, 22, name, &lv_font_montserrat_18, kText);
@@ -88,15 +89,15 @@ static lv_obj_t* sheet_tile(int32_t x, int row, const char* tag, const char* nam
                      lv_color_t col, bool enabled, lv_event_cb_t cb, void* ud)
 {
     lv_obj_t* c = sheet_card(x, tag, name, "", "", col, enabled, cb, ud);
-    lv_obj_set_pos(c, x, ARR_Y(74) + row * 50);
-    lv_obj_set_height(c, 46);
+    lv_obj_set_pos(c, CP_S(x), CP_S(ARR_Y(74) + row * 50));
+    lv_obj_set_height(c, CP_S(46));
     /* The card's own lines, moved up for the lower height: tag, name, line. */
-    lv_obj_set_pos(lv_obj_get_child(c, 0), 10, 6);
-    lv_obj_set_pos(lv_obj_get_child(c, 1), 10, 20);
+    lv_obj_set_pos(lv_obj_get_child(c, 0), CP_S(10), CP_S(6));
+    lv_obj_set_pos(lv_obj_get_child(c, 1), CP_S(10), CP_S(20));
     lv_obj_add_flag(lv_obj_get_child(c, 2), LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(lv_obj_get_child(c, 3), LV_OBJ_FLAG_HIDDEN);
     lv_obj_t* l = sheet_text(c, 0, 8, line, &lv_font_montserrat_10, kDim);
-    lv_obj_align(l, LV_ALIGN_TOP_RIGHT, -8, 7);
+    lv_obj_align(l, LV_ALIGN_TOP_RIGHT, CP_S(-8), CP_S(7));
     return c;
 }
 
@@ -105,9 +106,9 @@ static void sheet_rules(const char* line, const char* accented)
 {
     lv_obj_t* box = lv_obj_create(s_overlay);
     lv_obj_remove_style_all(box);
-    lv_obj_set_pos(box, 4, ARR_Y(174));
-    lv_obj_set_size(box, 312, 28);
-    lv_obj_set_style_radius(box, 4, 0);
+    lv_obj_set_pos(box, CP_S(4), CP_S(ARR_Y(174)));
+    lv_obj_set_size(box, CP_S(312), CP_S(28));
+    lv_obj_set_style_radius(box, CP_S(4), 0);
     lv_obj_set_style_bg_color(box, kLane, 0);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
@@ -124,14 +125,14 @@ static void sheet_keys(const char* const* labels, const lv_event_cb_t* cbs, int 
         const int32_t w = (i == n - 1) ? (316 - x) : avail / n;
         lv_obj_t* b = lv_button_create(s_overlay);
         lv_obj_remove_style_all(b);
-        lv_obj_set_pos(b, x, ARR_Y(204));
-        lv_obj_set_size(b, w, 28);
-        lv_obj_set_style_radius(b, 4, 0);
+        lv_obj_set_pos(b, CP_S(x), CP_S(ARR_Y(204)));
+        lv_obj_set_size(b, CP_S(w), CP_S(28));
+        lv_obj_set_style_radius(b, CP_S(4), 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, kPanel, 0);
         lv_obj_set_style_bg_color(b, lv_color_lighten(kPanel, 40), LV_STATE_PRESSED);
         lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-        lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+        lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
         lv_obj_add_event_cb(b, cbs[i], LV_EVENT_CLICKED, nullptr);
         lv_obj_t* l = lv_label_create(b);
         lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
@@ -470,7 +471,7 @@ static void new_track_sheet()
     lv_obj_t* hint = sheet_text(s_overlay, 0, ARR_Y(40), "what will it hold?",
                                 &lv_font_montserrat_10, kDim);
     lv_obj_update_layout(hint);
-    lv_obj_set_x(hint, 312 - lv_obj_get_width(hint));
+    lv_obj_set_x(hint, CP_S(312 - cp_unscale(lv_obj_get_width(hint))));
 
     sheet_card(4, "AUDIO", "Audio", "a recorded or loaded loop,", "plays as clips",
                kAudioT, true, choose_audio_cb, nullptr);
@@ -580,13 +581,13 @@ static void confirm_sheet(const char* title, const char* line, const char* line2
 
     lv_obj_t* box = lv_obj_create(s_overlay);
     lv_obj_remove_style_all(box);
-    lv_obj_set_pos(box, 24, ARR_Y(60));
-    lv_obj_set_size(box, 272, 120);
-    lv_obj_set_style_radius(box, 8, 0);
+    lv_obj_set_pos(box, CP_S(24), CP_S(ARR_Y(60)));
+    lv_obj_set_size(box, CP_S(272), CP_S(120));
+    lv_obj_set_style_radius(box, CP_S(8), 0);
     lv_obj_set_style_bg_color(box, kPanel, 0);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(box, accent, 0);
-    lv_obj_set_style_border_width(box, 1, 0);
+    lv_obj_set_style_border_width(box, CP_S(1), 0);
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
 
     sheet_text(box, 12, 10, title, &lv_font_montserrat_16, kText);
@@ -600,14 +601,14 @@ static void confirm_sheet(const char* title, const char* line, const char* line2
     for (int i = 0; i < 2; ++i) {
         lv_obj_t* b = lv_button_create(box);
         lv_obj_remove_style_all(b);
-        lv_obj_set_pos(b, 12 + i * 130, 78);
-        lv_obj_set_size(b, 118, 30);
-        lv_obj_set_style_radius(b, 6, 0);
+        lv_obj_set_pos(b, CP_S(12 + i * 130), CP_S(78));
+        lv_obj_set_size(b, CP_S(118), CP_S(30));
+        lv_obj_set_style_radius(b, CP_S(6), 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, keys[i].bg, 0);
         lv_obj_set_style_bg_color(b, lv_color_lighten(keys[i].bg, 40), LV_STATE_PRESSED);
         lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-        lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+        lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
         lv_obj_add_event_cb(b, keys[i].cb, LV_EVENT_CLICKED, nullptr);
         lv_obj_t* l = lv_label_create(b);
         lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
@@ -704,7 +705,7 @@ static void rename_track_sheet()
     lv_obj_set_width(s_trackNameArea, LV_PCT(100));
     lv_obj_set_style_bg_color(s_trackNameArea, kPanel, 0);
     lv_obj_set_style_border_width(s_trackNameArea, 0, 0);
-    lv_obj_set_style_radius(s_trackNameArea, 6, 0);
+    lv_obj_set_style_radius(s_trackNameArea, CP_S(6), 0);
     lv_obj_set_style_text_color(s_trackNameArea, kText, 0);
     lv_obj_set_style_text_font(s_trackNameArea, &lv_font_montserrat_14, 0);
     lv_obj_set_style_bg_color(s_trackNameArea, kAccent, LV_PART_CURSOR);

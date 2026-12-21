@@ -9,6 +9,7 @@
 // callbacks run on the pad task: they only queue the press, and the screen's
 // timer acts on it.
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 
 #include "crosspad-gui/components/power_gesture.h"
 #include "crosspad-gui/components/ui_text_prompt.h"
@@ -193,9 +194,9 @@ lv_obj_t* box(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r
 {
     lv_obj_t* o = lv_obj_create(p);
     lv_obj_remove_style_all(o);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
-    lv_obj_set_style_radius(o, r, 0);
+    lv_obj_set_pos(o, CP_S(x), CP_S(y));
+    lv_obj_set_size(o, CP_S(w), CP_S(h));
+    lv_obj_set_style_radius(o, CP_S(r), 0);
     lv_obj_set_style_bg_color(o, C(bg), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -220,7 +221,7 @@ void tap(lv_obj_t* o, lv_event_cb_t cb, intptr_t ud)
 
 void ring(lv_obj_t* o, uint32_t c, int w)
 {
-    lv_obj_set_style_border_width(o, w, 0);
+    lv_obj_set_style_border_width(o, CP_S(w), 0);
     lv_obj_set_style_border_color(o, C(c), 0);
 }
 
@@ -674,7 +675,7 @@ void render_grid()
             show(U.tDot[k][d], d < dots);
             lv_obj_set_style_bg_color(U.tDot[k][d], C(pl ? INK : c), 0);
         }
-        if (pl) lv_obj_set_width(U.tProg[k], (int32_t)(tile_w() * s_st.frac));
+        if (pl) lv_obj_set_width(U.tProg[k], CP_S((int32_t)(tile_w() * s_st.frac)));
     }
     char q[16];
     std::snprintf(q, sizeof q, "Q · %s", used(s_sel) ? kLaunchName[(int)M.seqs[s_sel].launch % 4] : "1 BAR");
@@ -823,7 +824,7 @@ void render_song(bool keys = true)
         show(U.rPlay[v], pl);
         if (pl) set_text_fmt(U.rPlay[v], LV_SYMBOL_PLAY " %d / %d", s_st.pass + 1, en.repeat);
         show(U.rProg[v], pl);
-        if (pl) lv_obj_set_width(U.rProg[v], (int32_t)((g_areaW - 16) * ((float)s_st.pass + s_st.frac) / std::max<int>(en.repeat, 1)));
+        if (pl) lv_obj_set_width(U.rProg[v], CP_S((int32_t)((g_areaW - 16) * ((float)s_st.pass + s_st.frac) / std::max<int>(en.repeat, 1))));
         lv_obj_set_style_bg_color(U.rRep[v], C(en.repeat > 1 ? LIME : WELL), 0);
         lv_obj_t* rl = lv_obj_get_child(U.rRep[v], 0);
         set_text_fmt(rl, "x%d", en.repeat);
@@ -831,8 +832,8 @@ void render_song(bool keys = true)
     }
     const int rows = song_rows(), shown = std::max(n, rows);
     const int32_t sbH = rows * 38 - 2;   // 112 on the export
-    lv_obj_set_height(U.sbThumb, sbH * rows / shown);
-    lv_obj_set_y(U.sbThumb, sbH * s_rtop / shown);
+    lv_obj_set_height(U.sbThumb, CP_S(sbH * rows / shown));
+    lv_obj_set_y(U.sbThumb, CP_S(sbH * s_rtop / shown));
     if (!keys) return;
     const char* t[4] = {LV_SYMBOL_UP, LV_SYMBOL_DOWN, "DEL", "SEQS"};
     static const uint32_t fg[4] = {TXT, TXT, RED, LIME};
@@ -931,7 +932,7 @@ void tick(lv_timer_t*)
     s_st = st;
     if (big) render();
     else if (s_view == View::Grid && s_st.playing && used(s_st.slot) && U.tProg[s_st.slot])
-        lv_obj_set_width(U.tProg[s_st.slot], (int32_t)(tile_w() * s_st.frac));
+        lv_obj_set_width(U.tProg[s_st.slot], CP_S((int32_t)(tile_w() * s_st.frac)));
     else if (s_view == View::Song) render_song(false);
 #ifdef ARR_USE_ENCODER
     /* A long press drops edit mode; the knob is only ever turned. */
@@ -959,14 +960,14 @@ void build()
         tap(t, tile_cb, k);
         lv_obj_set_style_clip_corner(t, true, 0);
         U.tNum[k] = label(t, &lv_font_montserrat_10, DIM, "");
-        lv_obj_set_pos(U.tNum[k], 6, 3);
+        lv_obj_set_pos(U.tNum[k], CP_S(6), CP_S(3));
         U.tBars[k] = label(t, &lv_font_montserrat_10, DIM, "");
-        lv_obj_align(U.tBars[k], LV_ALIGN_TOP_RIGHT, -6, 3);
+        lv_obj_align(U.tBars[k], LV_ALIGN_TOP_RIGHT, CP_S(-6), CP_S(3));
         U.tNext[k] = box(t, aw(tx, 75) - 32, 3, 29, 12, 3, AMB);
         lv_obj_center(label(U.tNext[k], &lv_font_montserrat_10, INK, "NEXT"));
         U.tName[k] = label(t, &lv_font_montserrat_14, TXT, "");
-        lv_obj_set_pos(U.tName[k], 6, 14);
-        lv_obj_set_width(U.tName[k], aw(tx, 75) - 11);
+        lv_obj_set_pos(U.tName[k], CP_S(6), CP_S(14));
+        lv_obj_set_width(U.tName[k], CP_S(aw(tx, 75) - 11));
         lv_label_set_long_mode(U.tName[k], LV_LABEL_LONG_DOT);
         for (int d = 0; d < 6; ++d) U.tDot[k][d] = box(t, 6 + d * 5, tH - 4, 3, 2, 0, TXT);
         U.tProg[k] = box(t, 0, tH - 2, 0, 2, 0, INK);
@@ -983,20 +984,20 @@ void build()
         lv_obj_t* f = box(U.edit, ax(fx), 4 + (i / 2) * (fH + 4), aw(fx, 154), fH, 6, PANEL);
         U.ef[i] = f;
         tap(f, ef_cb, i);
-        lv_obj_set_pos(label(f, &lv_font_montserrat_10, DIM, kTiles[i]), 9, 6);
+        lv_obj_set_pos(label(f, &lv_font_montserrat_10, DIM, kTiles[i]), CP_S(9), CP_S(6));
         U.efTurn[i] = label(f, &lv_font_montserrat_10, LIME, LV_SYMBOL_REFRESH);
-        lv_obj_align(U.efTurn[i], LV_ALIGN_TOP_RIGHT, -9, 6);
+        lv_obj_align(U.efTurn[i], LV_ALIGN_TOP_RIGHT, CP_S(-9), CP_S(6));
         U.efVal[i] = label(f, &lv_font_montserrat_16, TXT, "");
-        lv_obj_set_pos(U.efVal[i], 9, 21);
+        lv_obj_set_pos(U.efVal[i], CP_S(9), CP_S(21));
         if (i == 1) {
             U.efBadge = label(f, &lv_font_montserrat_10, AMB, "");
-            lv_obj_align(U.efBadge, LV_ALIGN_BOTTOM_RIGHT, -9, -6);
+            lv_obj_align(U.efBadge, LV_ALIGN_BOTTOM_RIGHT, CP_S(-9), CP_S(-6));
         }
         if (i == 2) {
             U.efSw = lv_obj_create(f);
             lv_obj_remove_style_all(U.efSw);
-            lv_obj_set_pos(U.efSw, 9, 22);
-            lv_obj_set_size(U.efSw, 120, 18);
+            lv_obj_set_pos(U.efSw, CP_S(9), CP_S(22));
+            lv_obj_set_size(U.efSw, CP_S(120), CP_S(18));
             lv_obj_remove_flag(U.efSw, LV_OBJ_FLAG_CLICKABLE);
             for (int c = 0; c < SongSeq::kColours; ++c) box(U.efSw, c * 18, 1, 14, 14, 3, kPal[c]);
         }
@@ -1006,8 +1007,8 @@ void build()
     U.song = box(U.root, 0, 0, g_areaW, bodyH, 0, BG);
     U.strip = lv_obj_create(U.song);
     lv_obj_remove_style_all(U.strip);
-    lv_obj_set_pos(U.strip, 4, 4);
-    lv_obj_set_size(U.strip, g_areaW - 8, 26);
+    lv_obj_set_pos(U.strip, CP_S(4), CP_S(4));
+    lv_obj_set_size(U.strip, CP_S(g_areaW - 8), CP_S(26));
     lv_obj_add_event_cb(U.strip, strip_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
     tap(U.strip, strip_cb, 0);
     const int32_t rowW = g_areaW - 16;   // 304 on the export
@@ -1019,11 +1020,11 @@ void build()
         U.rPad[v] = box(r, 8, 4, 28, 28, 5, PANEL);
         lv_obj_center(label(U.rPad[v], &lv_font_montserrat_14, INK, ""));
         U.rName[v] = label(r, &lv_font_montserrat_16, TXT, "");
-        lv_obj_set_pos(U.rName[v], 46, 8);
-        lv_obj_set_width(U.rName[v], 100 + (rowW - 304) / 2);
+        lv_obj_set_pos(U.rName[v], CP_S(46), CP_S(8));
+        lv_obj_set_width(U.rName[v], CP_S(100 + (rowW - 304) / 2));
         lv_label_set_long_mode(U.rName[v], LV_LABEL_LONG_DOT);
         U.rPlay[v] = label(r, &lv_font_montserrat_10, MINT, "");
-        lv_obj_set_pos(U.rPlay[v], 150 + (rowW - 304) / 2, 12);
+        lv_obj_set_pos(U.rPlay[v], CP_S(150 + (rowW - 304) / 2), CP_S(12));
         U.rRep[v] = box(r, rowW - 60, 4, 56, 28, 5, WELL);
         lv_obj_center(label(U.rRep[v], &lv_font_montserrat_16, DIM, ""));
         tap(U.rRep[v], rep_cb, v);
@@ -1034,23 +1035,23 @@ void build()
 
     U.keys = lv_obj_create(U.root);
     lv_obj_remove_style_all(U.keys);
-    lv_obj_set_pos(U.keys, 4, kKeysY + g_areaDH);
-    lv_obj_set_size(U.keys, g_areaW - 8, kKeysH);
+    lv_obj_set_pos(U.keys, CP_S(4), CP_S(kKeysY + g_areaDH));
+    lv_obj_set_size(U.keys, CP_S(g_areaW - 8), CP_S(kKeysH));
     lv_obj_remove_flag(U.keys, LV_OBJ_FLAG_SCROLLABLE);
 
     U.pop = box(U.root, (g_areaW - 180) / 2, 50 + g_areaDH / 2, 180, 50, 8, 0x0E0F11);
     ring(U.pop, 0x3A3F46, 1);
     U.popTitle = label(U.pop, &lv_font_montserrat_10, DIM, "");
-    lv_obj_set_pos(U.popTitle, 12, 7);
+    lv_obj_set_pos(U.popTitle, CP_S(12), CP_S(7));
     U.popText = label(U.pop, &lv_font_montserrat_16, TXT, "");
-    lv_obj_set_pos(U.popText, 12, 22);
+    lv_obj_set_pos(U.popText, CP_S(12), CP_S(22));
     show(U.pop, false);
 
 #ifdef ARR_USE_ENCODER
     U.group = lv_group_create();
     U.knob = lv_CreateEditableButton(U.root);
     lv_obj_add_flag(U.knob, LV_OBJ_FLAG_FLOATING);
-    lv_obj_set_size(U.knob, 1, 1);
+    lv_obj_set_size(U.knob, CP_S(1), CP_S(1));
     lv_obj_set_style_bg_opa(U.knob, LV_OPA_TRANSP, 0);
     lv_obj_set_style_outline_width(U.knob, 0, LV_STATE_FOCUS_KEY);
     lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_KEY, nullptr);
@@ -1271,14 +1272,14 @@ void seqs_build_keys(lv_obj_t* parent)
     for (int i = 0; i < 4; ++i) {
         const int32_t x = 6 + i * kToolPitch;
         lv_obj_t* b = make_button(parent, aw(x, kToolW), kText[i], lane_key_cb, (void*)(intptr_t)i);
-        lv_obj_set_height(b, kToolH);
-        lv_obj_set_pos(b, ax(x), ARR_Y(204) + g_areaDH);
+        lv_obj_set_height(b, CP_S(kToolH));
+        lv_obj_set_pos(b, CP_S(ax(x)), CP_S(ARR_Y(204) + g_areaDH));
         if (i == 3) lv_obj_set_style_text_color(lv_obj_get_child(b, 0), kAccent, 0);
         lv_obj_t* l = lv_obj_get_child(b, 0);
         if (i == 1) {
             lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
             lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(l, aw(6 + i * kToolPitch, kToolW) - 6);
+            lv_obj_set_width(l, CP_S(aw(6 + i * kToolPitch, kToolW) - 6));
             lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         }
         U.laneKey[i] = b;

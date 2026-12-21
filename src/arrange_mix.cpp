@@ -1,6 +1,7 @@
 // Arrange -- MIX: the tracks' levels, a strip each, as on a desk.
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 
 namespace arrange_ui {
 
@@ -92,9 +93,9 @@ static void show_peak(int t, int c)
         lv_obj_add_flag(line, LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    const int32_t h = lv_obj_get_height(bar);
+    const int32_t h = cp_unscale(lv_obj_get_height(bar));
     lv_obj_remove_flag(line, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_y(line, std::max<int32_t>(0, (h - 2) - (h - 2) * v / 100));
+    lv_obj_set_y(line, CP_S(std::max<int32_t>(0, (h - 2) - (h - 2) * v / 100)));
     const lv_color_t col = s_mixClip[t] ? kMute : kText;
     if (!lv_color_eq(lv_obj_get_style_bg_color(line, LV_PART_MAIN), col)) lv_obj_set_style_bg_color(line, col, 0);
 }
@@ -273,10 +274,10 @@ void arm_track(int t)
 static lv_obj_t* mix_meter_bar(lv_obj_t* parent)
 {
     lv_obj_t* b = lv_bar_create(parent);
-    lv_obj_set_size(b, 4, LV_PCT(100));
+    lv_obj_set_size(b, CP_S(4), LV_PCT(100));
     lv_bar_set_range(b, 0, 100);
-    lv_obj_set_style_radius(b, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 1, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(b, CP_S(1), LV_PART_MAIN);
+    lv_obj_set_style_radius(b, CP_S(1), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(b, kWell, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, kWave, LV_PART_INDICATOR);
@@ -296,12 +297,12 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_remove_style_all(strip);
     lv_obj_set_height(strip, LV_PCT(100));
     lv_obj_set_flex_grow(strip, 1);
-    lv_obj_set_style_min_width(strip, kStripMinW, 0);   // four fill the row; more scroll it
+    lv_obj_set_style_min_width(strip, CP_S(kStripMinW), 0);   // four fill the row; more scroll it
     lv_obj_set_style_bg_color(strip, kPanel, 0);
     lv_obj_set_style_bg_opa(strip, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(strip, 6, 0);
-    lv_obj_set_style_pad_all(strip, 3, 0);
-    lv_obj_set_style_pad_row(strip, 3, 0);
+    lv_obj_set_style_radius(strip, CP_S(6), 0);
+    lv_obj_set_style_pad_all(strip, CP_S(3), 0);
+    lv_obj_set_style_pad_row(strip, CP_S(3), 0);
     lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(strip, LV_OBJ_FLAG_SCROLLABLE);
@@ -312,7 +313,7 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_width(chip, LV_PCT(100));
     lv_obj_set_style_text_font(chip, &lv_font_montserrat_10, 0);
     lv_obj_set_style_text_align(chip, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_radius(chip, 3, 0);
+    lv_obj_set_style_radius(chip, CP_S(3), 0);
     lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(chip, tr.inUse ? track_color(tr) : kWell, 0);
     lv_obj_set_style_text_color(chip, tr.inUse ? kInk : kDim, 0);
@@ -326,10 +327,10 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_style_text_color(s_mixPan[t], kDim, 0);
     lv_label_set_text(s_mixPan[t], "");
     lv_obj_add_flag(s_mixPan[t], LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(s_mixPan[t], 6);
+    lv_obj_set_ext_click_area(s_mixPan[t], CP_S(6));
     lv_obj_add_event_cb(s_mixPan[t], mix_pan_centre_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t);
     lv_obj_t* pan = lv_slider_create(strip);
-    lv_obj_set_size(pan, LV_PCT(84), 6);
+    lv_obj_set_size(pan, LV_PCT(84), CP_S(6));
     lv_slider_set_range(pan, -50, 50);
     lv_slider_set_mode(pan, LV_SLIDER_MODE_SYMMETRICAL);
     lv_slider_set_value(pan, (int32_t)lroundf(tr.pan * 50.0f), LV_ANIM_OFF);
@@ -337,12 +338,12 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_style_bg_opa(pan, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(pan, kAccent, LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(pan, kHead, LV_PART_KNOB);
-    lv_obj_set_style_pad_all(pan, 3, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(pan, CP_S(3), LV_PART_KNOB);
     lv_obj_set_style_shadow_width(pan, 0, LV_PART_KNOB);
     lv_obj_set_style_bg_color(pan, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_FOCUSED);
     lv_obj_set_style_bg_color(pan, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_EDITED);
     lv_obj_set_style_outline_width(pan, 0, LV_STATE_FOCUS_KEY);
-    lv_obj_set_ext_click_area(pan, 8);
+    lv_obj_set_ext_click_area(pan, CP_S(8));
     lv_obj_add_event_cb(pan, mix_pan_cb, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)t);
     s_mixPanSlider[t] = pan;
 #ifdef ARR_USE_ENCODER
@@ -356,29 +357,29 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_flex_grow(body, 1);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(body, 2, 0);
-    lv_obj_set_style_pad_ver(body, 4, 0);
+    lv_obj_set_style_pad_column(body, CP_S(2), 0);
+    lv_obj_set_style_pad_ver(body, CP_S(4), 0);
     lv_obj_remove_flag(body, LV_OBJ_FLAG_SCROLLABLE);
 
     /* Taller than wide: LVGL makes it a vertical slider, the bottom its 0. */
     lv_obj_t* s = lv_slider_create(body);
-    lv_obj_set_size(s, 8, LV_PCT(100));
+    lv_obj_set_size(s, CP_S(8), LV_PCT(100));
     lv_slider_set_range(s, 0, kFaderMax);
     lv_slider_set_value(s, gain_to_fader(tr.volume), LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s, kTrack, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(s, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(s, CP_S(4), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s, kAccent, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(s, 4, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(s, CP_S(4), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s, kHead, LV_PART_KNOB);
-    lv_obj_set_style_radius(s, 4, LV_PART_KNOB);
-    lv_obj_set_style_pad_hor(s, 8, LV_PART_KNOB);     // a fader cap, wider than its slot
-    lv_obj_set_style_pad_ver(s, 4, LV_PART_KNOB);
+    lv_obj_set_style_radius(s, CP_S(4), LV_PART_KNOB);
+    lv_obj_set_style_pad_hor(s, CP_S(8), LV_PART_KNOB);     // a fader cap, wider than its slot
+    lv_obj_set_style_pad_ver(s, CP_S(4), LV_PART_KNOB);
     lv_obj_set_style_shadow_width(s, 0, LV_PART_KNOB);
     lv_obj_set_style_bg_color(s, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_FOCUSED);
     lv_obj_set_style_bg_color(s, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_EDITED);
     lv_obj_set_style_outline_width(s, 0, LV_STATE_FOCUS_KEY);
-    lv_obj_set_ext_click_area(s, 12);
+    lv_obj_set_ext_click_area(s, CP_S(12));
     lv_obj_add_event_cb(s, mix_fader_cb, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)t);
     s_mixFader[t] = s;
 #ifdef ARR_USE_ENCODER
@@ -387,13 +388,13 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     /* The cap's room, then L and R. */
     lv_obj_t* gap = lv_obj_create(body);
     lv_obj_remove_style_all(gap);
-    lv_obj_set_size(gap, 8, 1);
+    lv_obj_set_size(gap, CP_S(8), CP_S(1));
     for (int c = 0; c < 2; ++c) {
         lv_obj_t* bar = mix_meter_bar(body);
         s_mixMeter[t][c] = bar;
         /* A tap on the meters forgets a clip. */
         lv_obj_add_flag(bar, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_ext_click_area(bar, 4);
+        lv_obj_set_ext_click_area(bar, CP_S(4));
         lv_obj_add_event_cb(bar, [](lv_event_t* e) {
             const int tr = (int)(intptr_t)lv_event_get_user_data(e);
             s_mixClip[tr] = false;
@@ -403,7 +404,7 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
         }, LV_EVENT_CLICKED, (void*)(intptr_t)t);
         lv_obj_t* line = lv_obj_create(bar);
         lv_obj_remove_style_all(line);
-        lv_obj_set_size(line, LV_PCT(100), 2);
+        lv_obj_set_size(line, LV_PCT(100), CP_S(2));
         lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(line, kText, 0);
         lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);
@@ -416,15 +417,15 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_style_text_color(s_mixDb[t], kText, 0);
     lv_label_set_text(s_mixDb[t], "");
     lv_obj_add_flag(s_mixDb[t], LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(s_mixDb[t], 6);
+    lv_obj_set_ext_click_area(s_mixDb[t], CP_S(6));
     lv_obj_add_event_cb(s_mixDb[t], mix_unity_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t);
 
     lv_obj_t* ms = lv_obj_create(strip);
     lv_obj_remove_style_all(ms);
-    lv_obj_set_size(ms, LV_PCT(100), 22);
+    lv_obj_set_size(ms, LV_PCT(100), CP_S(22));
     lv_obj_set_flex_flow(ms, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ms, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(ms, 3, 0);
+    lv_obj_set_style_pad_column(ms, CP_S(3), 0);
     lv_obj_remove_flag(ms, LV_OBJ_FLAG_SCROLLABLE);
     s_mixMute[t] = make_button(ms, 10, "M", mix_mute_cb, (void*)(intptr_t)t);
     lv_obj_set_flex_grow(s_mixMute[t], 1);
@@ -466,7 +467,7 @@ void mix_cb(lv_event_t*)
         }
     }
     overlay_list("Mix");
-    lv_obj_set_style_pad_row(s_overlay, 4, 0);
+    lv_obj_set_style_pad_row(s_overlay, CP_S(4), 0);
     lv_obj_t* head = make_row(s_overlay, 24);
     lv_obj_t* title = lv_obj_get_child(s_overlay, 0);
     lv_obj_set_parent(title, head);
@@ -477,7 +478,7 @@ void mix_cb(lv_event_t*)
 
     lv_obj_t* strips = make_row(s_overlay, 10);
     lv_obj_set_flex_grow(strips, 1);
-    lv_obj_set_style_pad_column(strips, 6, 0);
+    lv_obj_set_style_pad_column(strips, CP_S(6), 0);
     lv_obj_add_flag(strips, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(strips, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(strips, LV_SCROLLBAR_MODE_ACTIVE);

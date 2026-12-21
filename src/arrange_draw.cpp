@@ -2,6 +2,7 @@
 // the meters and the info line, and the rebuild that draws them again.
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 
 namespace arrange_ui {
 
@@ -145,7 +146,7 @@ static void set_peaks(Block& b, const crosspad::ClipPeaks& cp)
     if (b.missing && b.obj) {
         lv_obj_set_style_bg_color(b.obj, kMissing, 0);
         lv_obj_set_style_bg_opa(b.obj, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(b.obj, 1, 0);
+        lv_obj_set_style_border_width(b.obj, CP_S(1), 0);
         lv_obj_set_style_border_color(b.obj, kBg, 0);
         if (lv_obj_t* l = lv_obj_get_child(b.obj, 0)) {
             lv_obj_set_style_text_color(l, kBg, 0);
@@ -171,9 +172,9 @@ static void paint_block(const Block& b)
 {
     if (!b.obj) return;
     const bool sel = b.track == s_selTrack && b.index == s_selIndex;
-    lv_obj_set_style_outline_width(b.obj, sel ? 2 : 0, 0);
+    lv_obj_set_style_outline_width(b.obj, CP_S(sel ? 2 : 0), 0);
     lv_obj_set_style_outline_color(b.obj, kHead, 0);
-    lv_obj_set_style_outline_pad(b.obj, 1, 0);
+    lv_obj_set_style_outline_pad(b.obj, CP_S(1), 0);
 }
 
 /// Whether the block standing for track @p tr's clip @p idx has no file.
@@ -268,12 +269,12 @@ void select(int track, int index)
         /* The seq over the whole song is its track's only block: lit when the
          * track is picked, the way a selected block is. */
         const bool sel = s_seqBlockTrack == s_selTrack;
-        lv_obj_set_style_outline_width(s_seqBlock, sel ? 2 : 0, 0);
+        lv_obj_set_style_outline_width(s_seqBlock, CP_S(sel ? 2 : 0), 0);
         lv_obj_set_style_outline_color(s_seqBlock, kHead, 0);
-        lv_obj_set_style_outline_pad(s_seqBlock, 1, 0);
+        lv_obj_set_style_outline_pad(s_seqBlock, CP_S(1), 0);
     }
     for (int t = 0; t < kTracks; ++t) {
-        if (s_heads[t]) lv_obj_set_style_border_width(s_heads[t], t == s_selTrack ? 2 : 0, 0);
+        if (s_heads[t]) lv_obj_set_style_border_width(s_heads[t], CP_S(t == s_selTrack ? 2 : 0), 0);
     }
     seqs_paint_keys();
     update_info();
@@ -439,8 +440,8 @@ static void ruler_cb(lv_event_t* e)
         lv_obj_set_style_bg_color(s_rulerBand, kAccent, 0);
         lv_obj_set_style_bg_opa(s_rulerBand, LV_OPA_50, 0);
         lv_obj_remove_flag(s_rulerBand, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_pos(s_rulerBand, bar_x(bar), 0);
-        lv_obj_set_size(s_rulerBand, s_pxPerBar, kRulerH);
+        lv_obj_set_pos(s_rulerBand, CP_S(bar_x(bar)), 0);
+        lv_obj_set_size(s_rulerBand, CP_S(s_pxPerBar), CP_S(kRulerH));
         note_fmt("Loop region: bar %d", (int)(bar - s_viewStart) + 1);
         return;
     }
@@ -448,8 +449,8 @@ static void ruler_cb(lv_event_t* e)
         if (s_rulerFrom < 0 || bar < 0 || bar == s_rulerTo || !s_rulerBand) return;
         s_rulerTo = bar;
         const int32_t a = std::min(s_rulerFrom, s_rulerTo), b = std::max(s_rulerFrom, s_rulerTo) + 1;
-        lv_obj_set_pos(s_rulerBand, bar_x(a), 0);
-        lv_obj_set_width(s_rulerBand, (b - a) * s_pxPerBar);
+        lv_obj_set_pos(s_rulerBand, CP_S(bar_x(a)), 0);
+        lv_obj_set_width(s_rulerBand, CP_S((b - a) * s_pxPerBar));
         note_fmt("Loop region: bars %d - %d", (int)(a - s_viewStart) + 1, (int)(b - s_viewStart));
         return;
     }
@@ -529,7 +530,7 @@ void rebuild_timeline()
     /* Past the end as well, so there is room to lengthen the song or move a
      * block out -- and at least a screenful, so a short song zoomed out does
      * not leave the lanes half drawn. */
-    const int32_t view = lv_obj_get_content_width(s_timeline);
+    const int32_t view = cp_unscale(lv_obj_get_content_width(s_timeline));
     uint32_t bars = std::max({song.songEnd(), end, song.loopEnd}) + 8;
     bars = std::max<uint32_t>(bars, (uint32_t)(view / s_pxPerBar) + 1);
     /* A take running on past the last block: lanes for where it is going. */
@@ -549,16 +550,16 @@ void rebuild_timeline()
         lv_obj_t* t = lv_obj_create(s_timeline);
         lv_obj_remove_style_all(t);
         const bool major = (bar - s_viewStart) % 4 == 0;
-        lv_obj_set_size(t, 1, major ? 6 : 3);
+        lv_obj_set_size(t, CP_S(1), CP_S(major ? 6 : 3));
         lv_obj_set_style_bg_color(t, kDim, 0);
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-        lv_obj_set_pos(t, bar_x(bar), kRulerH - (major ? 6 : 3));
+        lv_obj_set_pos(t, CP_S(bar_x(bar)), CP_S(kRulerH - (major ? 6 : 3)));
         if ((bar - s_viewStart) % numStep == 0) {
             lv_obj_t* num = lv_label_create(s_timeline);
             lv_obj_set_style_text_font(num, &lv_font_montserrat_10, 0);
             lv_obj_set_style_text_color(num, kDim, 0);
             set_text_fmt(num, "%u", (unsigned)(bar - s_viewStart + 1));
-            lv_obj_set_pos(num, bar_x(bar) + 2, -2);
+            lv_obj_set_pos(num, CP_S(bar_x(bar) + 2), CP_S(-2));
         }
     }
 
@@ -578,8 +579,8 @@ void rebuild_timeline()
         const int32_t y = kRulerH + 2 + tr * (kLaneH + kLaneGap);
         lv_obj_t* lane = lv_obj_create(s_timeline);
         lv_obj_remove_style_all(lane);
-        lv_obj_set_pos(lane, 0, y);
-        lv_obj_set_size(lane, (int32_t)bars * s_pxPerBar, kLaneH);
+        lv_obj_set_pos(lane, 0, CP_S(y));
+        lv_obj_set_size(lane, CP_S((int32_t)bars * s_pxPerBar), CP_S(kLaneH));
         lv_obj_set_style_bg_color(lane, kLane, 0);
         lv_obj_set_style_bg_opa(lane, LV_OPA_COVER, 0);
         lv_obj_remove_flag(lane, LV_OBJ_FLAG_CLICKABLE);
@@ -594,13 +595,13 @@ void rebuild_timeline()
             const uint32_t over = s_viewBars ? s_viewBars : std::max<uint32_t>(end, 1);
             lv_obj_t* o = lv_obj_create(s_timeline);
             lv_obj_remove_style_all(o);
-            lv_obj_set_pos(o, 0, y);
-            lv_obj_set_size(o, std::max<int32_t>(2, (int32_t)over * s_pxPerBar - 1), kLaneH);
-            lv_obj_set_style_radius(o, 3, 0);
+            lv_obj_set_pos(o, 0, CP_S(y));
+            lv_obj_set_size(o, CP_S(std::max<int32_t>(2, (int32_t)over * s_pxPerBar - 1)), CP_S(kLaneH));
+            lv_obj_set_style_radius(o, CP_S(3), 0);
             lv_obj_set_style_bg_color(o, track_color(song.tracks[tr]), 0);
             lv_obj_set_style_bg_opa(o, song.silenced(tr) ? LV_OPA_30 : LV_OPA_COVER, 0);
-            lv_obj_set_style_pad_all(o, 2, 0);
-            lv_obj_set_style_pad_top(o, 1, 0);
+            lv_obj_set_style_pad_all(o, CP_S(2), 0);
+            lv_obj_set_style_pad_top(o, CP_S(1), 0);
             lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
@@ -636,14 +637,14 @@ void rebuild_timeline()
             }
             lv_obj_t* o = lv_obj_create(s_timeline);
             lv_obj_remove_style_all(o);
-            lv_obj_set_pos(o, bar_x(c.bar), y);
-            lv_obj_set_size(o, std::max<int32_t>(2, (int32_t)shownBars * s_pxPerBar - 1), kLaneH);
-            lv_obj_set_style_radius(o, 3, 0);
+            lv_obj_set_pos(o, CP_S(bar_x(c.bar)), CP_S(y));
+            lv_obj_set_size(o, CP_S(std::max<int32_t>(2, (int32_t)shownBars * s_pxPerBar - 1)), CP_S(kLaneH));
+            lv_obj_set_style_radius(o, CP_S(3), 0);
             /* Coloured as its track: its type's, like the badge (UX 2000 section 7), or the player's. */
             lv_obj_set_style_bg_color(o, track_color(song.tracks[tr]), 0);
             lv_obj_set_style_bg_opa(o, song.silenced(tr) ? LV_OPA_30 : LV_OPA_COVER, 0);
-            lv_obj_set_style_pad_all(o, 2, 0);
-            lv_obj_set_style_pad_top(o, 1, 0);
+            lv_obj_set_style_pad_all(o, CP_S(2), 0);
+            lv_obj_set_style_pad_top(o, CP_S(1), 0);
             lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
@@ -706,15 +707,15 @@ void rebuild_timeline()
         const int32_t h = kRulerH + 2 + lanes * (kLaneH + kLaneGap);
         lv_obj_t* past = lv_obj_create(s_timeline);
         lv_obj_remove_style_all(past);
-        lv_obj_set_pos(past, (int32_t)end * s_pxPerBar, 0);
-        lv_obj_set_size(past, (int32_t)(bars - std::min(bars, end)) * s_pxPerBar, h);
+        lv_obj_set_pos(past, CP_S((int32_t)end * s_pxPerBar), 0);
+        lv_obj_set_size(past, CP_S((int32_t)(bars - std::min(bars, end)) * s_pxPerBar), CP_S(h));
         lv_obj_set_style_bg_color(past, kBg, 0);
         lv_obj_set_style_bg_opa(past, LV_OPA_60, 0);
         lv_obj_remove_flag(past, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_t* line = lv_obj_create(s_timeline);
         lv_obj_remove_style_all(line);
-        lv_obj_set_pos(line, (int32_t)end * s_pxPerBar - 1, 0);
-        lv_obj_set_size(line, 2, h);
+        lv_obj_set_pos(line, CP_S((int32_t)end * s_pxPerBar - 1), 0);
+        lv_obj_set_size(line, CP_S(2), CP_S(h));
         lv_obj_set_style_bg_color(line, song.length ? kAccent : kDim, 0);
         lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
         lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);
@@ -729,8 +730,8 @@ void rebuild_timeline()
         auto band = [](int32_t x, int32_t y, int32_t w, int32_t hh, lv_color_t c, lv_opa_t opa) {
             lv_obj_t* o = lv_obj_create(s_timeline);
             lv_obj_remove_style_all(o);
-            lv_obj_set_pos(o, x, y);
-            lv_obj_set_size(o, w, hh);
+            lv_obj_set_pos(o, CP_S(x), CP_S(y));
+            lv_obj_set_size(o, CP_S(w), CP_S(hh));
             lv_obj_set_style_bg_color(o, c, 0);
             lv_obj_set_style_bg_opa(o, opa, 0);
             lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
@@ -749,7 +750,7 @@ void rebuild_timeline()
         lv_obj_t* r = lv_obj_create(s_timeline);
         lv_obj_remove_style_all(r);
         lv_obj_set_pos(r, 0, 0);
-        lv_obj_set_size(r, (int32_t)bars * s_pxPerBar, kRulerH + 4);
+        lv_obj_set_size(r, CP_S((int32_t)bars * s_pxPerBar), CP_S(kRulerH + 4));
         lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(r, LV_OBJ_FLAG_SCROLL_CHAIN);
@@ -764,7 +765,7 @@ void rebuild_timeline()
     lv_obj_remove_style_all(s_playhead);
     /* Arrows (if MOVE is on) go on last, over the blocks; placed below, once
      * the blocks are sized. */
-    lv_obj_set_size(s_playhead, 2, kRulerH + 2 + std::max(1, used) * (kLaneH + kLaneGap));
+    lv_obj_set_size(s_playhead, CP_S(2), CP_S(kRulerH + 2 + std::max(1, used) * (kLaneH + kLaneGap)));
     lv_obj_set_style_bg_color(s_playhead, kHead, 0);
     lv_obj_set_style_bg_opa(s_playhead, LV_OPA_COVER, 0);
     lv_obj_remove_flag(s_playhead, LV_OBJ_FLAG_CLICKABLE);
@@ -823,8 +824,8 @@ void rebuild_timeline()
              * the name moved and narrowed with it, changed its font at the
              * edge and showed more of itself, then less, at every freeze. */
             const bool slot = tr.kind == crosspad::TrackKind::Seq || mon;
-            lv_obj_set_x(s_headName[t], slot ? 21 : 5);
-            lv_obj_set_width(s_headName[t], slot ? kHeadW - 26 : kHeadW - 10);
+            lv_obj_set_x(s_headName[t], CP_S(slot ? 21 : 5));
+            lv_obj_set_width(s_headName[t], CP_S(slot ? kHeadW - 26 : kHeadW - 10));
             const std::string shownText = bouncing ? std::string("BOUNCING...")
                                         : parked   ? "PARKED " + title
                                         : sound == TrackSound::Loading ? "LOADING " + title
@@ -836,13 +837,13 @@ void rebuild_timeline()
             {
                 lv_point_t sz;
                 lv_text_get_size(&sz, shownText.c_str(), &lv_font_montserrat_14, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-                const lv_font_t* f = sz.x > lv_obj_get_width(s_headName[t]) ? &lv_font_montserrat_10 : &lv_font_montserrat_14;
+                const lv_font_t* f = sz.x > cp_unscale(lv_obj_get_width(s_headName[t])) ? &lv_font_montserrat_10 : &lv_font_montserrat_14;
                 if (lv_obj_get_style_text_font(s_headName[t], LV_PART_MAIN) != f) {
                     lv_obj_set_style_text_font(s_headName[t], f, 0);
-                    lv_obj_set_y(s_headName[t], f == &lv_font_montserrat_14 ? 11 : 14);
+                    lv_obj_set_y(s_headName[t], CP_S(f == &lv_font_montserrat_14 ? 11 : 14));
                     /* Too long even small: it ends in dots, so it reads as cut, not as a name. */
                     lv_label_set_long_mode(s_headName[t], f == &lv_font_montserrat_14 ? LV_LABEL_LONG_CLIP : LV_LABEL_LONG_DOT);
-                    lv_obj_set_height(s_headName[t], lv_font_get_line_height(f));   // one line, or DOT wraps it
+                    lv_obj_set_height(s_headName[t], CP_S(cp_unscale(lv_font_get_line_height(f))));   // one line, or DOT wraps it
                 }
             }
             set_ink(s_headName[t], ice || bouncing ? kIce
@@ -868,7 +869,7 @@ void rebuild_timeline()
             lv_obj_add_flag(s_addRow, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_remove_flag(s_addRow, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_y(s_addRow, kRulerH + 4 + used * (kLaneH + kLaneGap));
+            lv_obj_set_y(s_addRow, CP_S(kRulerH + 4 + used * (kLaneH + kLaneGap)));
             if (s_addInfo)
                 set_text_fmt(s_addInfo, "%d / %d tracks  -  seq %d", used, kTracks, song.seqTracks());
         }

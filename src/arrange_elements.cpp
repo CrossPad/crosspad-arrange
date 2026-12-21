@@ -7,6 +7,7 @@
 // timer walks (elements_tick), so nothing here touches the card.
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 
 #include "crosspad/event/IEventBus.hpp"
 
@@ -185,7 +186,7 @@ lv_obj_t* make_sep(lv_obj_t* row)
     lv_obj_t* l = lv_label_create(row);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
     lv_obj_set_style_text_color(l, kDim, 0);
-    lv_obj_set_width(l, kSepW);
+    lv_obj_set_width(l, CP_S(kSepW));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(l, LV_SYMBOL_RIGHT);
     return l;
@@ -198,14 +199,14 @@ void make_crumb(lv_obj_t* row, int32_t w, const std::string& text, int level, bo
     lv_obj_t* b = make_button(row, w, "", crumb_cb, (void*)(intptr_t)level);
     lv_obj_t* l = lv_obj_get_child(b, 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(l, w - kCrumbPad, lv_font_get_line_height(&lv_font_montserrat_10));   // one line: DOT only cuts a label that cannot grow
+    lv_obj_set_size(l, CP_S(w - kCrumbPad), CP_S(cp_unscale(lv_font_get_line_height(&lv_font_montserrat_10))));   // one line: DOT only cuts a label that cannot grow
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(l, text.c_str());
     if (last) {
         lv_obj_set_style_bg_color(b, kAccent, 0);
         lv_obj_set_style_text_color(l, kInk, 0);
     }
-    lv_obj_set_width(b, w);
+    lv_obj_set_width(b, CP_S(w));
 }
 
 void layout_context_row(bool inside)
@@ -224,9 +225,9 @@ void layout_context_row(bool inside)
         else        lv_obj_add_flag(s_moreKey, LV_OBJ_FLAG_HIDDEN);
     }
     const CtxKeys& k = inside ? kCtxElement : kCtxSong;
-    if (s_followBtn) lv_obj_set_x(s_followBtn, ax(k.follow));
-    if (s_loopBtn)   lv_obj_set_x(s_loopBtn, ax(k.loop));
-    if (s_zoomBtn)   lv_obj_set_x(s_zoomBtn, ax(k.zoom));
+    if (s_followBtn) lv_obj_set_x(s_followBtn, CP_S(ax(k.follow)));
+    if (s_loopBtn)   lv_obj_set_x(s_loopBtn, CP_S(ax(k.loop)));
+    if (s_zoomBtn)   lv_obj_set_x(s_zoomBtn, CP_S(ax(k.zoom)));
 }
 
 // ── the engine's list of elements ──────────────────────────────────────────
@@ -578,8 +579,8 @@ void elements_build_crumbs(lv_obj_t* parent)
 {
     s_crumbRow = lv_obj_create(parent);
     lv_obj_remove_style_all(s_crumbRow);
-    lv_obj_set_size(s_crumbRow, crumbs_w(), kCrumbH);
-    lv_obj_set_pos(s_crumbRow, 6, ARR_Y(35));
+    lv_obj_set_size(s_crumbRow, CP_S(crumbs_w()), CP_S(kCrumbH));
+    lv_obj_set_pos(s_crumbRow, CP_S(6), CP_S(ARR_Y(35)));
     lv_obj_remove_flag(s_crumbRow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(s_crumbRow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_crumbRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -587,7 +588,7 @@ void elements_build_crumbs(lv_obj_t* parent)
     /* EDIT, where ZOOM stood: the song's own EDIT is hidden inside an element. */
     s_moreKey = make_button(parent, aw(kCtxMoreX, kMoreKeyW), "...", edit_cb);
     lv_obj_set_style_text_font(lv_obj_get_child(s_moreKey, 0), &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(s_moreKey, ax(kCtxMoreX), ARR_Y(35));
+    lv_obj_set_pos(s_moreKey, CP_S(ax(kCtxMoreX)), CP_S(ARR_Y(35)));
     lv_obj_add_flag(s_moreKey, LV_OBJ_FLAG_HIDDEN);
     s_crumbKey = kCrumbKeyNone;
 }
@@ -712,13 +713,13 @@ void draw_mini(lv_obj_t* parent, const crosspad::ElementNav::Level& lv, uint32_t
     uint32_t total = 1;
     for (const auto& b : lv.parentBlocks) total = std::max<uint32_t>(total, b.bar + b.bars);
     for (const auto& o : lv.occurrences) total = std::max(total, o.parentBar + occurrence_bars(o, fpb));
-    const MiniScale sc{lv_obj_get_width(parent), total};
+    const MiniScale sc{cp_unscale(lv_obj_get_width(parent)), total};
     constexpr int32_t kBand = (kRulerH - kMiniFocusH) / kTracks;      // the blocks of a track: its own line
     auto rect = [parent](int32_t x, int32_t y, int32_t w, int32_t h, lv_color_t c, lv_opa_t opa) {
         lv_obj_t* o = lv_obj_create(parent);
         lv_obj_remove_style_all(o);
-        lv_obj_set_pos(o, x, y);
-        lv_obj_set_size(o, std::max<int32_t>(1, w), h);
+        lv_obj_set_pos(o, CP_S(x), CP_S(y));
+        lv_obj_set_size(o, CP_S(std::max<int32_t>(1, w)), CP_S(h));
         lv_obj_set_style_bg_color(o, c, 0);
         lv_obj_set_style_bg_opa(o, opa, 0);
         lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
@@ -736,7 +737,7 @@ void draw_mini(lv_obj_t* parent, const crosspad::ElementNav::Level& lv, uint32_t
         const auto& o = lv.occurrences[lv.chosen];
         lv_obj_t* ring = rect(sc.x(o.parentBar), 0, sc.x(o.parentBar + occurrence_bars(o, fpb)) - sc.x(o.parentBar), kRulerH, kHead, LV_OPA_TRANSP);
         lv_obj_set_style_border_color(ring, kHead, 0);
-        lv_obj_set_style_border_width(ring, kMiniOutlineW, 0);
+        lv_obj_set_style_border_width(ring, CP_S(kMiniOutlineW), 0);
     }
     s_miniProgress = rect(0, kRulerH - kMiniProgressH, 0, kMiniProgressH, kAudioT, LV_OPA_COVER);
 }
@@ -746,7 +747,7 @@ void draw_mini(lv_obj_t* parent, const crosspad::ElementNav::Level& lv, uint32_t
 void elements_build_solo(lv_obj_t* heads)
 {
     s_soloKey = make_button(heads, kHeadW, "S  SOLO", solo_cb);
-    lv_obj_set_height(s_soloKey, kSoloH);
+    lv_obj_set_height(s_soloKey, CP_S(kSoloH));
     lv_obj_set_pos(s_soloKey, 0, 0);
     lv_obj_add_flag(s_soloKey, LV_OBJ_FLAG_HIDDEN);
     style_toggle(s_soloKey, false, kKitT);
@@ -811,8 +812,8 @@ static void mini_tick(crosspad::ISongEngine* se)
     const uint32_t key = mini_key(lv, depth, st, w);
     if (key != s_miniKey) {
         s_miniKey = key;
-        lv_obj_set_pos(s_mini, t.x1 - r.x1, t.y1 - r.y1 + kMiniTimelinePad);
-        lv_obj_set_size(s_mini, w, kRulerH);
+        lv_obj_set_pos(s_mini, CP_S(t.x1 - r.x1), CP_S(t.y1 - r.y1 + kMiniTimelinePad));
+        lv_obj_set_size(s_mini, CP_S(w), CP_S(kRulerH));
         lv_obj_clean(s_mini);
         draw_mini(s_mini, lv, se->framesPerBar());
         lv_obj_remove_flag(s_mini, LV_OBJ_FLAG_HIDDEN);
@@ -820,7 +821,7 @@ static void mini_tick(crosspad::ISongEngine* se)
     if (s_miniProgress) {
         if (st == crosspad::ContextState::Baking) {
             lv_obj_remove_flag(s_miniProgress, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_width(s_miniProgress, std::max<int32_t>(1, w * se->backgroundProgress() / 100));
+            lv_obj_set_width(s_miniProgress, CP_S(std::max<int32_t>(1, w * se->backgroundProgress() / 100)));
         } else {
             lv_obj_add_flag(s_miniProgress, LV_OBJ_FLAG_HIDDEN);
         }
@@ -853,7 +854,7 @@ static void watch_bakes(crosspad::ISongEngine* se)
             Block& b = s_blocks[k];
             if (!b.element) continue;
             if (se->elementClipState((uint8_t)b.track, (size_t)b.index) != b.elementState) { moved = true; break; }
-            if (b.bakeBar) lv_obj_set_width(b.bakeBar, lv_pct(progress));
+            if (b.bakeBar) lv_obj_set_width(b.bakeBar, CP_S(lv_pct(progress)));
         }
     }
     if (moved) rebuild_timeline();
@@ -1051,13 +1052,13 @@ void elements_style_block(lv_obj_t* block, lv_obj_t* label, const crosspad::Song
     for (int i = 0; i < kGlyphBars; ++i) {
         lv_obj_t* bar = lv_obj_create(block);
         lv_obj_remove_style_all(bar);
-        lv_obj_set_size(bar, kGlyphW, kGlyphBarH);
-        lv_obj_set_pos(bar, 0, kGlyphTop + i * (kGlyphBarH + kGlyphGap));
+        lv_obj_set_size(bar, CP_S(kGlyphW), CP_S(kGlyphBarH));
+        lv_obj_set_pos(bar, 0, CP_S(kGlyphTop + i * (kGlyphBarH + kGlyphGap)));
         lv_obj_set_style_bg_color(bar, kInk, 0);
         lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
         lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
     }
-    lv_obj_set_x(label, kGlyphW + kGlyphLabelGap);
+    lv_obj_set_x(label, CP_S(kGlyphW + kGlyphLabelGap));
     const char* title = element_title(c.element);
     if (st == ElementClipState::Missing)      set_text_fmt(label, "%s - no bake", title);
     else if (st == ElementClipState::Stale)   set_text_fmt(label, "%s  old", title);
@@ -1068,7 +1069,7 @@ void elements_style_block(lv_obj_t* block, lv_obj_t* label, const crosspad::Song
         lv_obj_t* bar = lv_obj_create(block);
         lv_obj_remove_style_all(bar);
         lv_obj_add_flag(bar, LV_OBJ_FLAG_FLOATING);
-        lv_obj_set_size(bar, lv_pct(se->backgroundProgress()), kBakeBarH);
+        lv_obj_set_size(bar, CP_S(lv_pct(se->backgroundProgress())), CP_S(kBakeBarH));
         lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, 0);
         lv_obj_set_style_bg_color(bar, kAudioT, 0);
         lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);

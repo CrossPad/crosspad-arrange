@@ -2,6 +2,7 @@
 // and the open song's settings (tempo, name, length).
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 
 namespace arrange_ui {
 
@@ -41,8 +42,8 @@ lv_obj_t* overlay_open()
     lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_overlay, kBg, 0);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_overlay, 6, 0);
-    lv_obj_set_style_pad_row(s_overlay, 3, 0);
+    lv_obj_set_style_pad_all(s_overlay, CP_S(6), 0);
+    lv_obj_set_style_pad_row(s_overlay, CP_S(3), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
 #ifdef ARR_USE_ENCODER
     s_overlayGroup = lv_group_create();
@@ -63,12 +64,12 @@ lv_obj_t* overlay_list(const char* title)
 lv_obj_t* overlay_item(const char* text, lv_event_cb_t cb, void* ud, bool accent)
 {
     lv_obj_t* b = lv_button_create(s_overlay);
-    lv_obj_set_size(b, LV_PCT(100), 24);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_size(b, LV_PCT(100), CP_S(24));
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, accent ? kAccent : kPanel, 0);
     lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     lv_obj_t* l = lv_label_create(b);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
@@ -89,8 +90,8 @@ lv_obj_t* overlay_keys(const char* title)
 {
     overlay_list(title);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_column(s_overlay, 4, 0);
-    lv_obj_set_style_pad_row(s_overlay, 4, 0);
+    lv_obj_set_style_pad_column(s_overlay, CP_S(4), 0);
+    lv_obj_set_style_pad_row(s_overlay, CP_S(4), 0);
     lv_obj_set_width(lv_obj_get_child(s_overlay, 0), LV_PCT(100));
     return s_overlay;
 }
@@ -101,7 +102,7 @@ constexpr int32_t kMenuKeyH = 36;
 lv_obj_t* overlay_key(const char* text, lv_event_cb_t cb, void* ud)
 {
     lv_obj_t* b = overlay_item(text, cb, ud);
-    lv_obj_set_size(b, kMenuKeyW, kMenuKeyH);
+    lv_obj_set_size(b, CP_S(kMenuKeyW), CP_S(kMenuKeyH));
     return b;
 }
 
@@ -114,23 +115,23 @@ constexpr int32_t kRowH = 30;
 static lv_obj_t* head_button(lv_obj_t* head, const char* text, bool accent, lv_event_cb_t cb)
 {
     lv_obj_t* b = lv_button_create(head);
-    lv_obj_set_size(b, LV_SIZE_CONTENT, kHeadH - 6);
-    lv_obj_set_style_pad_hor(b, 8, 0);
+    lv_obj_set_size(b, LV_SIZE_CONTENT, CP_S(kHeadH - 6));
+    lv_obj_set_style_pad_hor(b, CP_S(8), 0);
     lv_obj_set_style_pad_ver(b, 0, 0);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, accent ? kAccent : kBg, 0);
     lv_obj_set_style_text_color(b, accent ? kInk : kText, 0);
     lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
     /* One line of fixed height: "..." only cuts a label that cannot grow. */
     lv_obj_t* l = lv_label_create(b);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_letter_space(l, 1, 0);
+    lv_obj_set_style_text_letter_space(l, CP_S(1), 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_max_width(l, 200, 0);
-    lv_obj_set_height(l, lv_font_get_line_height(&lv_font_montserrat_14));
+    lv_obj_set_style_max_width(l, CP_S(200), 0);
+    lv_obj_set_height(l, CP_S(cp_unscale(lv_font_get_line_height(&lv_font_montserrat_14))));
     lv_label_set_text(l, text);
     lv_obj_center(l);
 #ifdef ARR_USE_ENCODER
@@ -152,11 +153,11 @@ static void song_window(const char* back, lv_event_cb_t backCb, const char* acti
 
     lv_obj_t* head = lv_obj_create(s_overlay);
     lv_obj_remove_style_all(head);
-    lv_obj_set_size(head, LV_PCT(100), kHeadH);
-    lv_obj_set_style_pad_hor(head, 4, 0);
+    lv_obj_set_size(head, LV_PCT(100), CP_S(kHeadH));
+    lv_obj_set_style_pad_hor(head, CP_S(4), 0);
     lv_obj_set_style_border_side(head, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(head, kPanel, 0);
-    lv_obj_set_style_border_width(head, 1, 0);
+    lv_obj_set_style_border_width(head, CP_S(1), 0);
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE);
@@ -170,8 +171,8 @@ static void song_window(const char* back, lv_event_cb_t backCb, const char* acti
     lv_obj_remove_style_all(s_songList);
     lv_obj_set_width(s_songList, LV_PCT(100));
     lv_obj_set_flex_grow(s_songList, 1);
-    lv_obj_set_style_pad_all(s_songList, 6, 0);
-    lv_obj_set_style_pad_row(s_songList, 4, 0);
+    lv_obj_set_style_pad_all(s_songList, CP_S(6), 0);
+    lv_obj_set_style_pad_row(s_songList, CP_S(4), 0);
     lv_obj_set_flex_flow(s_songList, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_songList, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_songList, LV_SCROLLBAR_MODE_ACTIVE);
@@ -181,10 +182,10 @@ static void song_window(const char* back, lv_event_cb_t backCb, const char* acti
 /// labels take it -- dark on the accent while the row is being turned.
 static void style_row(lv_obj_t* r)
 {
-    lv_obj_set_size(r, LV_PCT(100), kRowH);
-    lv_obj_set_style_radius(r, 6, 0);
+    lv_obj_set_size(r, LV_PCT(100), CP_S(kRowH));
+    lv_obj_set_style_radius(r, CP_S(6), 0);
     lv_obj_set_style_shadow_width(r, 0, 0);
-    lv_obj_set_style_pad_hor(r, 10, 0);
+    lv_obj_set_style_pad_hor(r, CP_S(10), 0);
     lv_obj_set_style_pad_ver(r, 0, 0);
     lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(r, kPanel, 0);
@@ -193,10 +194,10 @@ static void style_row(lv_obj_t* r)
     lv_obj_set_style_text_color(r, kText, 0);
     lv_obj_set_style_text_color(r, kInk, LV_STATE_EDITED);
     lv_obj_set_style_outline_color(r, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(r, 2, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(r, CP_S(2), LV_STATE_FOCUS_KEY);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 8, 0);
+    lv_obj_set_style_pad_column(r, CP_S(8), 0);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
 }
 
@@ -215,19 +216,19 @@ static lv_obj_t* list_row(const char* name, const char* value, lv_event_cb_t cb,
     style_row(r);
     if (cb) lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, ud);
     /* One line of fixed height each: "..." only cuts a label that cannot grow. */
-    const int32_t line = lv_font_get_line_height(&lv_font_montserrat_14);
+    const int32_t line = cp_unscale(lv_font_get_line_height(&lv_font_montserrat_14));
     lv_obj_t* n = lv_label_create(r);
     lv_obj_set_style_text_font(n, &lv_font_montserrat_14, 0);
     lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(n, 1);
-    lv_obj_set_height(n, line);
+    lv_obj_set_height(n, CP_S(line));
     lv_label_set_text(n, name);
     lv_obj_t* v = lv_label_create(r);
     lv_obj_set_style_text_font(v, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_opa(v, LV_OPA_60, 0);
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
     lv_obj_set_style_max_width(v, LV_PCT(60), 0);
-    lv_obj_set_height(v, line);
+    lv_obj_set_height(v, CP_S(line));
     lv_label_set_text(v, value ? value : "");
 #ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, r);
@@ -345,7 +346,7 @@ static void rename_cb(lv_event_t*)
     lv_obj_set_width(s_nameArea, LV_PCT(100));
     lv_obj_set_style_bg_color(s_nameArea, kPanel, 0);
     lv_obj_set_style_border_width(s_nameArea, 0, 0);
-    lv_obj_set_style_radius(s_nameArea, 6, 0);
+    lv_obj_set_style_radius(s_nameArea, CP_S(6), 0);
     lv_obj_set_style_text_color(s_nameArea, kText, 0);
     lv_obj_set_style_text_font(s_nameArea, &lv_font_montserrat_14, 0);
     lv_obj_set_style_bg_color(s_nameArea, kAccent, LV_PART_CURSOR);
@@ -589,13 +590,13 @@ static void move_window(size_t from, size_t anchor, size_t focus)
         if (!s_projList || s_songList != s_projList) return;
         const WindowMove m = s_move;
         lv_obj_t* a = project_row(m.anchor);
-        const int32_t onScreen = a ? lv_obj_get_y(a) - lv_obj_get_scroll_y(s_songList) : 0;
+        const int32_t onScreen = a ? cp_unscale(lv_obj_get_y(a)) - cp_unscale(lv_obj_get_scroll_y(s_songList)) : 0;
         s_projBuilding = true;
         lv_obj_clean(s_songList);
         fill_project_rows(m.from);
         lv_obj_update_layout(s_songList);
         if (lv_obj_t* b = a ? project_row(m.anchor) : nullptr)
-            lv_obj_scroll_to_y(s_songList, lv_obj_get_y(b) - onScreen, LV_ANIM_OFF);
+            lv_obj_scroll_to_y(s_songList, CP_S(cp_unscale(lv_obj_get_y(b)) - onScreen), LV_ANIM_OFF);
 #ifdef ARR_USE_ENCODER
         if (lv_obj_t* f = project_row(m.focus); f && s_overlayGroup) {
             lv_group_focus_obj(f);
@@ -642,8 +643,8 @@ static void edge_focus_cb(lv_event_t* e)
 static void list_scroll_end_cb(lv_event_t*)
 {
     if (s_projBuilding || !s_songList) return;
-    if (lv_obj_get_scroll_bottom(s_songList) <= 0) slide_projects(true, false);
-    else if (lv_obj_get_scroll_top(s_songList) <= 0) slide_projects(false, false);
+    if (cp_unscale(lv_obj_get_scroll_bottom(s_songList)) <= 0) slide_projects(true, false);
+    else if (cp_unscale(lv_obj_get_scroll_top(s_songList)) <= 0) slide_projects(false, false);
 }
 
 static lv_obj_t* edge_row(const char* text, bool down)
@@ -670,7 +671,7 @@ static lv_obj_t* fill_project_rows(size_t from)
         if (!isOpen) continue;
         lv_obj_set_style_border_side(r, LV_BORDER_SIDE_LEFT, 0);
         lv_obj_set_style_border_color(r, kAccent, 0);
-        lv_obj_set_style_border_width(r, 3, 0);
+        lv_obj_set_style_border_width(r, CP_S(3), 0);
         lv_obj_t* v = lv_obj_get_child(r, 1);
         lv_obj_set_style_text_color(v, kAccent, 0);
         lv_obj_set_style_text_opa(v, LV_OPA_COVER, 0);
