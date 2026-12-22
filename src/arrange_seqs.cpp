@@ -225,6 +225,16 @@ void ring(lv_obj_t* o, uint32_t c, int w)
     lv_obj_set_style_border_color(o, C(c), 0);
 }
 
+bool s_turning = false;   // the encoder turns the view's cursor (the knob object has the focus)
+bool s_shownTurning = false;
+
+/// The frame of the slot, field or row picked: the focus, or what the keys act on while the encoder is on them.
+void cursor_ring(lv_obj_t* o)
+{
+    lv_obj_set_style_border_width(o, CP_S(2), 0);
+    lv_obj_set_style_border_color(o, s_turning ? lv_color_white() : crosspad_gui::kNavPicked, 0);
+}
+
 void bars_text(char* b, size_t n, uint32_t bars) { std::snprintf(b, n, bars == 1 ? "%u bar" : "%u bars", (unsigned)bars); }
 
 void render();
@@ -677,7 +687,8 @@ void render_grid()
         show(U.tProg[k], u && pl);
         if (!u) {
             lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
-            ring(t, sel ? 0xFFFFFF : EMPTY, sel ? 2 : 1);
+            if (sel) cursor_ring(t);
+            else     ring(t, EMPTY, 1);
             set_text_fmt(U.tNum[k], "%d", k + 1);
             lv_obj_set_style_text_color(U.tNum[k], C(DIM), 0);
             for (auto* d : U.tDot[k]) show(d, false);
@@ -686,7 +697,8 @@ void render_grid()
         const uint32_t c = colour_of(k), ink = pl ? INK : DIM;
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(t, C(pl ? c : blend(c, BG, 0.22f)), 0);
-        ring(t, sel ? 0xFFFFFF : nx ? AMB : 0, (sel || nx) ? 2 : 0);
+        if (sel) cursor_ring(t);
+        else     ring(t, AMB, nx ? 2 : 0);
         if (pl) set_text_fmt(U.tNum[k], LV_SYMBOL_PLAY " %d", k + 1);
         else    set_text_fmt(U.tNum[k], M.hidden[k] ? "%d  +%d" : "%d", k + 1, M.hidden[k]);
         lv_obj_set_style_text_color(U.tNum[k], C(ink), 0);
@@ -720,7 +732,8 @@ void render_edit()
     for (int i = 0; i < 6; ++i) {
         const bool on = i == s_ef;
         lv_obj_set_style_bg_color(U.ef[i], C(on ? PRESS : PANEL), 0);
-        ring(U.ef[i], LIME, on ? 2 : 0);
+        if (on) cursor_ring(U.ef[i]);
+        else    ring(U.ef[i], 0, 0);
         show(U.efTurn[i], on);
         show(U.efVal[i], i != 2);
         lv_obj_set_style_text_color(U.efVal[i], C(TXT), 0);
@@ -840,7 +853,8 @@ void render_song(bool keys = true)
         lv_obj_set_style_bg_color(r, C(sel ? PRESS : PANEL), 0);
         lv_obj_set_style_border_side(r, pl && !sel ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_FULL, 0);
         if (pl && !sel) ring(r, MINT, 3);
-        else ring(r, 0xFFFFFF, sel ? 2 : 0);
+        else if (sel) cursor_ring(r);
+        else ring(r, 0, 0);
         show(U.rPad[v], true);
         show(U.rRep[v], true);
         lv_obj_set_style_bg_color(U.rPad[v], C(used(k) ? colour_of(k) : EMPTY), 0);
@@ -870,6 +884,7 @@ void render_song(bool keys = true)
 void render()
 {
     if (!U.root) return;
+    s_shownTurning = s_turning;
     show(U.root, s_view != View::None);
     show(U.grid, s_view == View::Grid);
     show(U.edit, s_view == View::Edit);
@@ -936,8 +951,6 @@ void knob_let_go(void*)
     lv_group_focus_next(U.group);
 }
 
-bool s_turning = false;   // the knob object was being turned when it last got FOCUSED
-
 /// The knob object is only ever turned: come to, it is turned at once; its
 /// turning ended while it kept the focus, it was held.
 void knob_focus_cb(lv_event_t* e)
@@ -990,7 +1003,7 @@ void tick(lv_timer_t*)
     const bool big = st.playing != s_st.playing || st.mode != s_st.mode || st.slot != s_st.slot ||
                      st.queued != s_st.queued || st.entry != s_st.entry || st.pass != s_st.pass;
     s_st = st;
-    if (big) render();
+    if (big || s_shownTurning != s_turning) render();
     else if (s_view == View::Grid && s_st.playing && used(s_st.slot) && U.tProg[s_st.slot])
         lv_obj_set_width(U.tProg[s_st.slot], CP_S((int32_t)(tile_w() * s_st.frac)));
     else if (s_view == View::Song) render_song(false);

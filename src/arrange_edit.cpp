@@ -967,8 +967,7 @@ static void merge_tracks_cb(lv_event_t*)
         lv_obj_set_flex_grow(b, 1);
         lv_obj_set_style_radius(b, CP_S(6), 0);
         lv_obj_set_style_shadow_width(b, 0, 0);
-        lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-        lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+        crosspad_gui::nav_focus_ring(b, kHead);
         lv_obj_add_event_cb(b, merge_toggle_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t);
         lv_obj_t* l = lv_label_create(b);
         lv_obj_set_style_text_font(l, &lv_font_montserrat_18, 0);

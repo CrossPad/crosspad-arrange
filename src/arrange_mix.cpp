@@ -342,7 +342,6 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_style_shadow_width(pan, 0, LV_PART_KNOB);
     lv_obj_set_style_bg_color(pan, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_FOCUSED);
     lv_obj_set_style_bg_color(pan, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_EDITED);
-    lv_obj_set_style_outline_width(pan, 0, LV_STATE_FOCUS_KEY);
     lv_obj_set_ext_click_area(pan, CP_S(8));
     lv_obj_add_event_cb(pan, mix_pan_cb, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)t);
     s_mixPanSlider[t] = pan;
@@ -376,7 +375,6 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_style_shadow_width(s, 0, LV_PART_KNOB);
     lv_obj_set_style_bg_color(s, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_FOCUSED);
     lv_obj_set_style_bg_color(s, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_EDITED);
-    lv_obj_set_style_outline_width(s, 0, LV_STATE_FOCUS_KEY);
     lv_obj_set_ext_click_area(s, CP_S(12));
     lv_obj_add_event_cb(s, mix_fader_cb, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)t);
     s_mixFader[t] = s;

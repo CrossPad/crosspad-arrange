@@ -484,9 +484,7 @@ int s_afterPick    = -1;   ///< a track made by the pick: picked once this scree
 /// and a row the button fills cuts that off at the top and bottom.
 static void focus_frame(lv_obj_t* b)
 {
-    lv_obj_set_style_outline_width(b, 0, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kHead);
 }
 
 lv_obj_t* make_button(lv_obj_t* parent, int32_t w, const char* text, lv_event_cb_t cb, void* ud)
@@ -634,8 +632,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         lv_obj_set_style_pad_all(h, 0, 0);
         lv_obj_set_style_bg_color(h, kPanel, 0);
         lv_obj_set_style_border_color(h, kAccent, 0);
-        lv_obj_set_style_outline_color(h, kHead, LV_STATE_FOCUS_KEY);
-        lv_obj_set_style_outline_width(h, CP_S(2), LV_STATE_FOCUS_KEY);
+        crosspad_gui::nav_focus_ring(h, kHead);
         lv_obj_add_event_cb(h, head_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t);
         /* Held: the track's mute, at once (head_hold_cb()). */
         lv_obj_add_event_cb(h, head_hold_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)t);

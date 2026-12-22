@@ -62,8 +62,7 @@ lv_obj_t* overlay_item(const char* text, lv_event_cb_t cb, void* ud, bool accent
     lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, accent ? kAccent : kPanel, 0);
-    lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kHead);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     lv_obj_t* l = lv_label_create(b);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
@@ -114,8 +113,7 @@ static lv_obj_t* head_button(lv_obj_t* head, const char* text, bool accent, lv_e
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, accent ? kAccent : kBg, 0);
     lv_obj_set_style_text_color(b, accent ? kInk : kText, 0);
-    lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kHead);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
     /* One line of fixed height: "..." only cuts a label that cannot grow. */
     lv_obj_t* l = lv_label_create(b);
@@ -183,8 +181,7 @@ static void style_row(lv_obj_t* r)
     lv_obj_set_style_bg_color(r, kAccent, LV_STATE_EDITED);
     lv_obj_set_style_text_color(r, kText, 0);
     lv_obj_set_style_text_color(r, kInk, LV_STATE_EDITED);
-    lv_obj_set_style_outline_color(r, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(r, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(r, kHead);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(r, CP_S(8), 0);

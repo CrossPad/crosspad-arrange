@@ -3,6 +3,7 @@
 
 #include "arrange_internal.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 namespace arrange_ui {
 
@@ -66,8 +67,7 @@ static lv_obj_t* sheet_card(int32_t x, const char* tag, const char* name, const 
     lv_obj_set_style_bg_color(c, lv_color_lighten(kPanel, 40), LV_STATE_PRESSED);
     lv_obj_set_style_border_color(c, col, 0);
     lv_obj_set_style_border_width(c, CP_S(enabled ? 2 : 1), 0);
-    lv_obj_set_style_outline_color(c, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(c, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(c, kHead);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     sheet_text(c, 10, 8, tag, &lv_font_montserrat_10, col);
     sheet_text(c, 10, 22, name, &lv_font_montserrat_18, kText);
@@ -129,8 +129,7 @@ static void sheet_keys(const char* const* labels, const lv_event_cb_t* cbs, int 
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, kPanel, 0);
         lv_obj_set_style_bg_color(b, lv_color_lighten(kPanel, 40), LV_STATE_PRESSED);
-        lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-        lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+        crosspad_gui::nav_focus_ring(b, kHead);
         lv_obj_add_event_cb(b, cbs[i], LV_EVENT_CLICKED, nullptr);
         lv_obj_t* l = lv_label_create(b);
         lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
@@ -603,8 +602,7 @@ static void confirm_sheet(const char* title, const char* line, const char* line2
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, keys[i].bg, 0);
         lv_obj_set_style_bg_color(b, lv_color_lighten(keys[i].bg, 40), LV_STATE_PRESSED);
-        lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-        lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+        crosspad_gui::nav_focus_ring(b, kHead);
         lv_obj_add_event_cb(b, keys[i].cb, LV_EVENT_CLICKED, nullptr);
         lv_obj_t* l = lv_label_create(b);
         lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);

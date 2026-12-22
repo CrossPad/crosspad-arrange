@@ -173,7 +173,8 @@ static void paint_block(const Block& b)
     if (!b.obj) return;
     const bool sel = b.track == s_selTrack && b.index == s_selIndex;
     lv_obj_set_style_outline_width(b.obj, CP_S(sel ? 2 : 0), 0);
-    lv_obj_set_style_outline_color(b.obj, kHead, 0);
+    lv_obj_set_style_outline_color(b.obj, crosspad_gui::kNavPicked, 0);
+    lv_obj_set_style_outline_color(b.obj, kHead, LV_STATE_FOCUS_KEY);
     lv_obj_set_style_outline_pad(b.obj, CP_S(1), 0);
 }
 
@@ -270,7 +271,8 @@ void select(int track, int index)
          * track is picked, the way a selected block is. */
         const bool sel = s_seqBlockTrack == s_selTrack;
         lv_obj_set_style_outline_width(s_seqBlock, CP_S(sel ? 2 : 0), 0);
-        lv_obj_set_style_outline_color(s_seqBlock, kHead, 0);
+        lv_obj_set_style_outline_color(s_seqBlock, crosspad_gui::kNavPicked, 0);
+        lv_obj_set_style_outline_color(s_seqBlock, kHead, LV_STATE_FOCUS_KEY);
         lv_obj_set_style_outline_pad(s_seqBlock, CP_S(1), 0);
     }
     for (int t = 0; t < kTracks; ++t) {
