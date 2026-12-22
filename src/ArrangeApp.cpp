@@ -72,6 +72,7 @@
  */
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/platform/psram_placement.h"
 #include "crosspad-gui/design/cp_scale.h"
 #include "crosspad-gui/components/nav_group.h"
 
@@ -283,7 +284,7 @@ lv_obj_t* s_headSolo[kTracks] = {};
 lv_obj_t* s_headArm[kTracks] = {};   ///< ARM: REC takes onto the track (its pads, or its input)
 /// A track's stereo meter beside the lanes: its well, ten segments a side.
 lv_obj_t* s_meterWell[kTracks] = {};
-lv_obj_t* s_meterSeg[kTracks][2][kMeterSegs] = {};
+CROSSPAD_GUI_PSRAM_BSS lv_obj_t* s_meterSeg[kTracks][2][kMeterSegs];
 float     s_meterShown[kTracks][2] = {};
 uint8_t   s_meterLit[kTracks][2] = {};
 bool      s_trackQuiet[kTracks] = {};  ///< silenced: its meter stays down
@@ -325,7 +326,7 @@ lv_obj_t* s_zoomBtn = nullptr;   ///< the export puts zoom in the context row
  * reads the same playhead. */
 lv_obj_t* s_projBtn = nullptr;
 lv_obj_t* s_overlay = nullptr;
-Block     s_blocks[kMaxBlocks];
+CROSSPAD_GUI_PSRAM_BSS Block s_blocks[kMaxBlocks];   // view bookkeeping: internal RAM is the WiFi radio's
 int       s_blockCount = 0;
 static lv_timer_t* s_timer = nullptr;
 

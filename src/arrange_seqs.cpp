@@ -9,6 +9,7 @@
 // callbacks run on the pad task: they only queue the press, and the screen's
 // timer acts on it.
 #include "arrange_internal.hpp"
+#include "crosspad-gui/platform/psram_placement.h"
 #include "crosspad-gui/design/cp_scale.h"
 
 #include "crosspad-gui/components/power_gesture.h"
@@ -106,7 +107,7 @@ struct Ui {
     lv_obj_t* laneKey[4] = {};
 };
 
-Ui U;
+CROSSPAD_GUI_PSRAM_BSS Ui U;   // widget handles: internal RAM is the WiFi radio's
 Model M;
 View s_view = View::None;
 int  s_sel = -1;                  // the selected slot
