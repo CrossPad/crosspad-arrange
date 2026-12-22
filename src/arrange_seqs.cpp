@@ -249,17 +249,37 @@ void popup(const char* title, const char* text)
 
 void key_cb(lv_event_t* e);
 
+/// The encoder's walk: the view's cursor (the knob object), then the soft keys.
+void fill_group()
+{
+    if (!U.group) return;
+    lv_group_remove_all_objs(U.group);
+    lv_group_add_obj(U.group, U.knob);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(U.keys); ++i) lv_group_add_obj(U.group, lv_obj_get_child(U.keys, i));
+}
+
 void soft_keys(const char* const* text, const uint32_t* fg, int n, int primary)
 {
-    lv_obj_clean(U.keys);
-    const int32_t w = (g_areaW - 8 - (n - 1) * 4) / n;
+    if ((int)lv_obj_get_child_count(U.keys) != n) {
+        lv_obj_clean(U.keys);
+        const int32_t w = (g_areaW - 8 - (n - 1) * 4) / n;
+        for (int i = 0; i < n; ++i) {
+            lv_obj_t* b = box(U.keys, i * (w + 4), 0, w, kKeysH, 6, PANEL);
+            tap(b, key_cb, i);
+            crosspad_gui::nav_focus_ring(b);
+            label(b, &lv_font_montserrat_14, TXT, "");
+        }
+        fill_group();
+    }
     for (int i = 0; i < n; ++i) {
-        lv_obj_t* b = box(U.keys, i * (w + 4), 0, w, kKeysH, 6, i == primary ? LIME : PANEL);
-        tap(b, key_cb, i);
+        lv_obj_t* b = lv_obj_get_child(U.keys, i);
+        lv_obj_t* l = lv_obj_get_child(b, 0);
+        lv_obj_set_style_bg_color(b, C(i == primary ? LIME : PANEL), 0);
         lv_obj_set_style_bg_color(b, C(i == primary ? 0xB2E63F : PRESS), LV_STATE_PRESSED);
         const bool small = n > 3 && std::strlen(text[i]) > 7;
-        lv_obj_t* l = label(b, small ? &lv_font_montserrat_10 : &lv_font_montserrat_14,
-                            i == primary ? INK : (fg ? fg[i] : TXT), text[i]);
+        lv_obj_set_style_text_font(l, small ? &lv_font_montserrat_10 : &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_color(l, C(i == primary ? INK : (fg ? fg[i] : TXT)), 0);
+        lv_label_set_text(l, text[i]);
         lv_obj_center(l);
     }
 }
@@ -355,6 +375,12 @@ void name_done(bool ok, const char* text, void* user)
     render();
 }
 
+void type_name()
+{
+    crosspad_gui::ui_text_prompt("NAME", M.seqs[s_sel].name.c_str(), 0, SongSeq::kNameMax, name_done,
+                                 (void*)(intptr_t)s_sel);
+}
+
 /// EDIT's tile @p i turned by @p d.
 void edit_turn(int d)
 {
@@ -362,6 +388,7 @@ void edit_turn(int d)
     const int k = s_sel;
     char b[32];
     switch (s_ef) {
+        case 0: type_name(); return;
         case 1: {
             const int bars = std::max(1, std::min<int>(SongSeq::kMaxBars, M.seqs[k].bars + d));
             change([&](AudioSong& s, uint32_t spb) { s.seqSetBars(k, (uint32_t)bars, spb); });
@@ -394,9 +421,8 @@ void edit_turn(int d)
     render();
 }
 
-void tile_cb(lv_event_t* e)
+void slot_clicked(int k)
 {
-    const int k = (int)(intptr_t)lv_event_get_user_data(e);
     if (!used(k)) {
         /* An empty slot tapped: as its pad, a new sequence that does not play. */
         change([&](AudioSong& s, uint32_t) { s.seqCreate(k); });
@@ -409,6 +435,8 @@ void tile_cb(lv_event_t* e)
     render();
 }
 
+void tile_cb(lv_event_t* e) { slot_clicked((int)(intptr_t)lv_event_get_user_data(e)); }
+
 void ef_cb(lv_event_t* e)
 {
     const int i = (int)(intptr_t)lv_event_get_user_data(e);
@@ -418,8 +446,7 @@ void ef_cb(lv_event_t* e)
          * the others step on -- the encoder is not the only way in. */
         switch (i) {
             case 0:
-                crosspad_gui::ui_text_prompt("NAME", M.seqs[s_sel].name.c_str(), 0, SongSeq::kNameMax, name_done,
-                                             (void*)(intptr_t)s_sel);
+                type_name();
                 return;
             case 1: {
                 const uint16_t now = M.seqs[s_sel].bars;
@@ -649,7 +676,7 @@ void render_grid()
         show(U.tProg[k], u && pl);
         if (!u) {
             lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
-            ring(t, EMPTY, 1);
+            ring(t, sel ? 0xFFFFFF : EMPTY, sel ? 2 : 1);
             set_text_fmt(U.tNum[k], "%d", k + 1);
             lv_obj_set_style_text_color(U.tNum[k], C(DIM), 0);
             for (auto* d : U.tDot[k]) show(d, false);
@@ -853,29 +880,45 @@ void render()
 
 // ── the encoder ────────────────────────────────────────────────────────────
 
-void encoder(int d)
+/// The view's cursor by @p d; false at its end, where the walk goes on to the
+/// soft keys and the top bar.
+bool encoder(int d)
 {
+    if (s_view == View::Edit) {
+        edit_turn(d);
+        return true;
+    }
     if (s_view == View::Grid) {
         int g = 0;
         while (g < kSlots && kGrid[g] != s_sel) ++g;
-        if (g >= kSlots) g = 0;
-        g = std::max(0, std::min(kSlots - 1, g + d));
+        g = g >= kSlots ? 0 : g + d;
+        if (g < 0 || g >= kSlots) return false;
         s_sel = kGrid[g];
-        render();
-    } else if (s_view == View::Edit) {
-        edit_turn(d);
-    } else if (s_view == View::Song) {
-        s_rsel = std::max(0, std::min((int)M.order.size() - 1, s_rsel + d));
+    } else {
+        const int r = s_rsel + d;
+        if (r < 0 || r >= (int)M.order.size()) return false;
+        s_rsel = r;
         keep_row_visible();
-        render();
     }
+    render();
+    return true;
+}
+
+void encoder_leaves(int d)
+{
+    if (d > 0) lv_group_focus_next(U.group);
+    else       lv_group_focus_prev(U.group);
+    if (lv_group_get_focused(U.group) != U.knob) lv_group_set_editing(U.group, false);
 }
 
 void encoder_click()
 {
     if (s_view == View::Grid) {
-        open_follow(s_sel);
+        if (used(s_sel)) open_follow(s_sel);
+        else             slot_clicked(s_sel);
     } else if (s_view == View::Edit) {
+        /* LENGTH to THEN, NAME (a turn types it), then on to the keys. */
+        if (s_ef == 0) encoder_leaves(1);
         s_ef = (s_ef + 1) % 6;
         render();
     } else if (s_view == View::Song) {
@@ -890,7 +933,7 @@ void knob_cb(lv_event_t* e)
     if (code != LV_EVENT_KEY) return;
     const uint32_t key = lv_event_get_key(e);
     const int d = key == LV_KEY_RIGHT || key == LV_KEY_UP ? 1 : (key == LV_KEY_LEFT || key == LV_KEY_DOWN ? -1 : 0);
-    if (d) encoder(d);
+    if (d && !encoder(d)) encoder_leaves(d);
 }
 
 void take_encoder(bool on)
@@ -901,7 +944,7 @@ void take_encoder(bool on)
     }
     if (!U.group) {
         U.group = crosspad_gui::nav_group_open();
-        lv_group_add_obj(U.group, U.knob);
+        fill_group();
     }
     lv_group_focus_obj(U.knob);
     lv_group_set_editing(U.group, true);
@@ -927,8 +970,10 @@ void tick(lv_timer_t*)
     else if (s_view == View::Grid && s_st.playing && used(s_st.slot) && U.tProg[s_st.slot])
         lv_obj_set_width(U.tProg[s_st.slot], CP_S((int32_t)(tile_w() * s_st.frac)));
     else if (s_view == View::Song) render_song(false);
-    /* A long press drops edit mode; the knob is only ever turned. */
-    if (U.group && crosspad_gui::nav_group() == U.group && !lv_group_get_editing(U.group))
+    /* A long press drops edit mode, and the walk comes back without it; the
+     * knob is only ever turned. */
+    if (U.group && crosspad_gui::nav_group() == U.group && lv_group_get_focused(U.group) == U.knob &&
+        !lv_group_get_editing(U.group))
         lv_group_set_editing(U.group, true);
     paint_leds();
 }
