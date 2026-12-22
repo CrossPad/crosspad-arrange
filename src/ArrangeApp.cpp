@@ -72,6 +72,8 @@
  */
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 namespace arrange_ui {
 
@@ -185,6 +187,8 @@ std::string track_title(const crosspad::AudioSong& song, int t)
 }
 
 lv_obj_t* s_root = nullptr;
+int32_t g_areaW = 320;
+int32_t g_areaDH = 0;
 lv_obj_t* s_timeline = nullptr;
 lv_obj_t* s_playhead = nullptr;
 lv_obj_t* s_projLabel = nullptr;
@@ -234,6 +238,45 @@ const lv_image_dsc_t* snowflake_image()
         dsc.data = kSnowflakeA8;
     }
     return &dsc;
+}
+
+/* The same snowflake above UI scale 1, where the 13 px bitmap would show as
+ * blocks: three lines through the centre and a V on each of the six arms. */
+lv_obj_t* snowflake_lines(lv_obj_t* parent, lv_color_t color)
+{
+    /* Design px; lv_line keeps the pointer, so the scaled points are static. */
+    static const float kPts[][2] = {
+        {6, 0},     {6, 12},                                     // the three axes
+        {0.8f, 3},  {11.2f, 9},
+        {0.8f, 9},  {11.2f, 3},
+        {4, 1},     {6, 3},     {8, 1},                          // a V per arm
+        {4, 11},    {6, 9},     {8, 11},
+        {0.6f, 5.2f},  {3.4f, 4.5f},  {2.7f, 1.7f},
+        {9.3f, 1.7f},  {8.6f, 4.5f},  {11.4f, 5.2f},
+        {11.4f, 6.8f}, {8.6f, 7.5f},  {9.3f, 10.3f},
+        {2.7f, 10.3f}, {3.4f, 7.5f},  {0.6f, 6.8f},
+    };
+    static const uint8_t kRuns[] = {2, 2, 2, 3, 3, 3, 3, 3, 3};
+    static lv_point_precise_t s_pts[sizeof(kPts) / sizeof(kPts[0])];
+    const float k = cp_ui_scale();
+    for (size_t i = 0; i < sizeof(kPts) / sizeof(kPts[0]); ++i) {
+        s_pts[i].x = static_cast<lv_value_precise_t>(kPts[i][0] * k + 0.5f);
+        s_pts[i].y = static_cast<lv_value_precise_t>(kPts[i][1] * k + 0.5f);
+    }
+    lv_obj_t* box = lv_obj_create(parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, CP_S(13), CP_S(13));
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    size_t at = 0;
+    for (uint8_t n : kRuns) {
+        lv_obj_t* line = lv_line_create(box);
+        lv_line_set_points(line, &s_pts[at], n);
+        lv_obj_set_style_line_width(line, CP_S(1), 0);
+        lv_obj_set_style_line_rounded(line, true, 0);
+        lv_obj_set_style_line_color(line, color, 0);
+        at += n;
+    }
+    return box;
 }
 lv_obj_t* s_headMute[kTracks] = {};
 lv_obj_t* s_headSolo[kTracks] = {};
@@ -332,13 +375,10 @@ lv_obj_t* s_mixPanSlider[kTracks] = {};
 lv_obj_t* s_mixMeter[kTracks][2] = {};     ///< a bar a side beside the fader
 float     s_mixShown[kTracks][2] = {};
 
-#ifdef ARR_USE_ENCODER
 lv_group_t* s_encGroup = nullptr;
-static lv_group_t* s_prevEncGroup = nullptr;
 lv_group_t* s_overlayGroup = nullptr;
 lv_group_t* s_toolGroup = nullptr;    // MOVE/DUP/DEL while a block is clicked
 lv_group_t* s_regionGroup = nullptr;  // the region handle while L or R is turned
-#endif
 bool s_toolMode = false;
 MoveAxis  s_moveAxis = MoveAxis::None;
 lv_obj_t* s_moveArrows[4] = {};       // left, right, up, down; children of the timeline
@@ -444,17 +484,15 @@ int s_afterPick    = -1;   ///< a track made by the pick: picked once this scree
 /// and a row the button fills cuts that off at the top and bottom.
 static void focus_frame(lv_obj_t* b)
 {
-    lv_obj_set_style_outline_width(b, 0, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_width(b, 2, LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kHead);
 }
 
 lv_obj_t* make_button(lv_obj_t* parent, int32_t w, const char* text, lv_event_cb_t cb, void* ud)
 {
     lv_obj_t* b = lv_button_create(parent);
-    lv_obj_set_size(b, w, 22);
+    lv_obj_set_size(b, CP_S(w), CP_S(22));
     lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, kPanel, 0);
     focus_frame(b);
@@ -484,17 +522,17 @@ void size_lanes(int rows)
 {
     const int32_t h = kRulerH + 4 + rows * (kLaneH + kLaneGap);
     for (lv_obj_t* o : {s_headCol, s_timeline, s_meterCol})
-        if (o && lv_obj_get_height(o) != h) lv_obj_set_height(o, h);
+        if (o && cp_unscale(lv_obj_get_height(o)) != h) lv_obj_set_height(o, CP_S(h));
 }
 
 lv_obj_t* make_row(lv_obj_t* parent, int32_t h)
 {
     lv_obj_t* r = lv_obj_create(parent);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), h);
+    lv_obj_set_size(r, LV_PCT(100), CP_S(h));
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 4, 0);
+    lv_obj_set_style_pad_column(r, CP_S(4), 0);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     return r;
 }
@@ -505,14 +543,12 @@ using namespace arrange_ui;
 
 lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
 {
-#ifdef ARR_USE_ENCODER
-    if (indev_encoderTop) s_prevEncGroup = lv_indev_get_group(indev_encoderTop);
-    if (!s_encGroup) {
-        s_encGroup = lv_group_create();
-        lv_group_set_focus_cb(s_encGroup, enc_focus_cb);
-    }
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_encGroup);
-#endif
+    s_encGroup = crosspad_gui::nav_group_open();
+    lv_group_set_focus_cb(s_encGroup, enc_focus_cb);
+
+    lv_obj_update_layout(parent);
+    g_areaW = LV_MAX(320, cp_unscale(lv_obj_get_content_width(parent)));
+    g_areaDH = LV_MAX(0, cp_unscale(lv_obj_get_content_height(parent)) - 200);
 
     s_root = lv_obj_create(parent);
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
@@ -524,45 +560,45 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
 
     /* Absolute positions, as the export draws them; ARR_Y shifts a screen y
      * into the root. */
-    auto place = [](lv_obj_t* o, int32_t x, int32_t y) { if (o) lv_obj_set_pos(o, x, y); return o; };
+    auto place = [](lv_obj_t* o, int32_t x, int32_t y) { if (o) lv_obj_set_pos(o, CP_S(x), CP_S(y)); return o; };
 
     /* ── context row ──────────────────────────────────────────────────────
      * No back button and no PLAY: back is the power button's click, and the
      * transport is the bar above. ZOOM takes the place the two zoom keys had
      * on the tool row, which is where the export puts it. */
-    s_projBtn = make_button(s_root, 52, "", project_cb);
-    place(s_projBtn, 6, ARR_Y(35));
+    s_projBtn = make_button(s_root, aw(6, 52), "", project_cb);
+    place(s_projBtn, ax(6), ARR_Y(35));
     s_projLabel = lv_obj_get_child(s_projBtn, 0);
     lv_label_set_long_mode(s_projLabel, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(s_projLabel, 46);
+    lv_obj_set_width(s_projLabel, CP_S(aw(6, 52) - 6));
     lv_obj_set_style_text_align(s_projLabel, LV_TEXT_ALIGN_CENTER, 0);
 
     /* MIX beside the song, where the export's dim "18 bars" was: the
      * tracks' desk one press away (it was only a long press on a track's
      * button), and the position is the top bar's anyway. */
-    s_mixBtn = make_button(s_root, 36, "MIX", mix_cb);
-    place(s_mixBtn, 62, ARR_Y(35));
+    s_mixBtn = make_button(s_root, aw(62, 36), "MIX", mix_cb);
+    place(s_mixBtn, ax(62), ARR_Y(35));
 
     /* EDIT here is the timeline's: the loop region, copy / paste, merging,
      * the song's length, a clip from the library (edit_cb). The key at the
      * foot is the clip's (clip_edit_cb). */
     /* FOLLOW, an arrow beside the position it follows; the keys after it a
      * little narrower than the export's, to make the room. */
-    s_followBtn = make_button(s_root, 22, LV_SYMBOL_RIGHT, follow_cb);
-    place(s_followBtn, kCtxSong.follow, ARR_Y(35));
-    s_editBtn = make_button(s_root, 34, "EDIT", edit_cb);
+    s_followBtn = make_button(s_root, aw(kCtxSong.follow, 22), LV_SYMBOL_RIGHT, follow_cb);
+    place(s_followBtn, ax(kCtxSong.follow), ARR_Y(35));
+    s_editBtn = make_button(s_root, aw(128, 34), "EDIT", edit_cb);
     lv_obj_add_event_cb(s_editBtn, edit_hold_cb, LV_EVENT_LONG_PRESSED, nullptr);   // held: undo
-    place(s_editBtn, 128, ARR_Y(35));
-    s_syncBtn = make_button(s_root, 34, "SYNC", sync_cb);
-    place(s_syncBtn, 166, ARR_Y(35));
+    place(s_editBtn, ax(128), ARR_Y(35));
+    s_syncBtn = make_button(s_root, aw(166, 34), "SYNC", sync_cb);
+    place(s_syncBtn, ax(166), ARR_Y(35));
     /* Q: what a REC or DUB here snaps to, the Sequencer's own setting --
      * on this screen too, so a take is not a trip to the seq view first. */
-    s_quantBtn = make_button(s_root, 34, "1/16", quant_cb);
-    place(s_quantBtn, 204, ARR_Y(35));
-    s_loopBtn = make_button(s_root, 34, "LOOP", loop_cb);
-    place(s_loopBtn, kCtxSong.loop, ARR_Y(35));
-    s_zoomBtn = make_button(s_root, 34, "ZOOM", zoom_cycle_cb);
-    place(s_zoomBtn, kCtxSong.zoom, ARR_Y(35));
+    s_quantBtn = make_button(s_root, aw(204, 34), "1/16", quant_cb);
+    place(s_quantBtn, ax(204), ARR_Y(35));
+    s_loopBtn = make_button(s_root, aw(kCtxSong.loop, 34), "LOOP", loop_cb);
+    place(s_loopBtn, ax(kCtxSong.loop), ARR_Y(35));
+    s_zoomBtn = make_button(s_root, aw(kCtxSong.zoom, 34), "ZOOM", zoom_cycle_cb);
+    place(s_zoomBtn, ax(kCtxSong.zoom), ARR_Y(35));
     elements_build_crumbs(s_root);
 
     /* ── lanes: the track buttons fixed, the timeline scrolling beside them ──
@@ -573,31 +609,30 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     lv_obj_t* body = lv_obj_create(s_root);
     lv_obj_remove_style_all(body);
     place(body, 4, ARR_Y(62));
-    lv_obj_set_size(body, 312, kBodyH);
+    lv_obj_set_size(body, CP_S(g_areaW - 8), CP_S(kBodyH + g_areaDH));
     lv_obj_set_scroll_dir(body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_column(body, 4, 0);   // 4 + 80 + 4: the lanes from x 88 to 302, the meters on 306
+    lv_obj_set_style_pad_column(body, CP_S(4), 0);   // 4 + 80 + 4: the lanes from x 88 to 302, the meters on 306
 
     lv_obj_t* heads = lv_obj_create(body);
     lv_obj_remove_style_all(heads);
-    lv_obj_set_width(heads, kHeadW);
+    lv_obj_set_width(heads, CP_S(kHeadW));
     lv_obj_remove_flag(heads, LV_OBJ_FLAG_SCROLLABLE);
     elements_build_solo(heads);
     s_headCol = heads;
     for (int t = 0; t < kTracks; ++t) {
         lv_obj_t* h = lv_button_create(heads);
-        lv_obj_set_pos(h, 0, kRulerH + 4 + t * (kLaneH + kLaneGap));
-        lv_obj_set_size(h, kHeadW, kLaneH);
+        lv_obj_set_pos(h, 0, CP_S(kRulerH + 4 + t * (kLaneH + kLaneGap)));
+        lv_obj_set_size(h, CP_S(kHeadW), CP_S(kLaneH));
         lv_obj_add_flag(h, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-        lv_obj_set_style_radius(h, 4, 0);
+        lv_obj_set_style_radius(h, CP_S(4), 0);
         lv_obj_set_style_shadow_width(h, 0, 0);
         lv_obj_set_style_pad_all(h, 0, 0);
         lv_obj_set_style_bg_color(h, kPanel, 0);
         lv_obj_set_style_border_color(h, kAccent, 0);
-        lv_obj_set_style_outline_color(h, kHead, LV_STATE_FOCUS_KEY);
-        lv_obj_set_style_outline_width(h, 2, LV_STATE_FOCUS_KEY);
+        crosspad_gui::nav_focus_ring(h, kHead);
         lv_obj_add_event_cb(h, head_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t);
         /* Held: the track's mute, at once (head_hold_cb()). */
         lv_obj_add_event_cb(h, head_hold_cb, LV_EVENT_LONG_PRESSED, (void*)(intptr_t)t);
@@ -609,21 +644,26 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
         lv_obj_set_style_text_color(l, kAudioT, 0);
         set_text_fmt(l, "%02d", t + 1);
-        lv_obj_set_pos(l, 5, 1);
+        lv_obj_set_pos(l, CP_S(5), CP_S(1));
         lv_obj_t* name = lv_label_create(h);
         lv_obj_set_style_text_font(name, &lv_font_montserrat_14, 0);
         lv_obj_set_style_text_color(name, kText, 0);
         lv_label_set_long_mode(name, LV_LABEL_LONG_CLIP);
-        lv_obj_set_width(name, kHeadW - 10);
+        lv_obj_set_width(name, CP_S(kHeadW - 10));
         lv_label_set_text(name, "");
-        lv_obj_set_pos(name, 5, 11);            // 17 px of line in a 28 px lane
+        lv_obj_set_pos(name, CP_S(5), CP_S(11));            // 17 px of line in a 28 px lane
         /* Frozen: the snowflake where the name began, the name after it
          * (rebuild_timeline()). */
-        lv_obj_t* ice = lv_image_create(h);
-        lv_image_set_src(ice, snowflake_image());
-        lv_obj_set_style_image_recolor(ice, kIce, 0);
-        lv_obj_set_style_image_recolor_opa(ice, LV_OPA_COVER, 0);
-        lv_obj_set_pos(ice, 5, 13);
+        lv_obj_t* ice;
+        if (cp_ui_scale() > 1.0f) {
+            ice = snowflake_lines(h, kIce);
+        } else {
+            ice = lv_image_create(h);
+            lv_image_set_src(ice, snowflake_image());
+            lv_obj_set_style_image_recolor(ice, kIce, 0);
+            lv_obj_set_style_image_recolor_opa(ice, LV_OPA_COVER, 0);
+        }
+        lv_obj_set_pos(ice, CP_S(5), CP_S(13));
         lv_obj_remove_flag(ice, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(ice, LV_OBJ_FLAG_HIDDEN);
         s_headIce[t] = ice;
@@ -631,9 +671,9 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
             lv_obj_t* b = lv_obj_create(h);
             lv_obj_remove_style_all(b);
             lv_group_remove_obj(b);
-            lv_obj_set_size(b, 14, 11);
-            lv_obj_set_pos(b, x, 1);
-            lv_obj_set_style_radius(b, 3, 0);
+            lv_obj_set_size(b, CP_S(14), CP_S(11));
+            lv_obj_set_pos(b, CP_S(x), CP_S(1));
+            lv_obj_set_style_radius(b, CP_S(3), 0);
             lv_obj_set_style_bg_color(b, kWell, 0);
             lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
             lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
@@ -653,13 +693,13 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         lv_obj_t* arm = lv_obj_create(h);
         lv_obj_remove_style_all(arm);
         lv_group_remove_obj(arm);
-        lv_obj_set_size(arm, 10, 10);
-        lv_obj_set_pos(arm, 57, 1);
+        lv_obj_set_size(arm, CP_S(10), CP_S(10));
+        lv_obj_set_pos(arm, CP_S(57), CP_S(1));
         lv_obj_set_style_radius(arm, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(arm, kWell, 0);
         lv_obj_set_style_bg_opa(arm, LV_OPA_COVER, 0);
         lv_obj_set_style_border_color(arm, kRec, 0);
-        lv_obj_set_style_border_width(arm, 1, 0);
+        lv_obj_set_style_border_width(arm, CP_S(1), 0);
         lv_obj_remove_flag(arm, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_remove_flag(arm, LV_OBJ_FLAG_CLICKABLE);
         s_headArm[t] = arm;
@@ -669,7 +709,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         lv_obj_set_style_text_font(mon, &lv_font_montserrat_10, 0);
         lv_obj_set_style_text_color(mon, kAccent, 0);
         lv_label_set_text(mon, LV_SYMBOL_VOLUME_MAX);
-        lv_obj_set_pos(mon, 5, 15);
+        lv_obj_set_pos(mon, CP_S(5), CP_S(15));
         lv_obj_remove_flag(mon, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(mon, LV_OBJ_FLAG_HIDDEN);
         s_headMon[t] = mon;
@@ -681,16 +721,16 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     /* Over the lanes, through which a touch goes: it says, it does not ask. */
     s_procBox = lv_obj_create(s_root);
     lv_obj_remove_style_all(s_procBox);
-    lv_obj_set_size(s_procBox, 220, 40);
-    place(s_procBox, 50, ARR_Y(110));
+    lv_obj_set_size(s_procBox, CP_S(aw(50, 220)), CP_S(40));
+    place(s_procBox, ax(50), ARR_Y(110) + g_areaDH / 2);
     lv_obj_add_flag(s_procBox, LV_OBJ_FLAG_FLOATING);
     lv_obj_add_flag(s_procBox, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(s_procBox, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_radius(s_procBox, 6, 0);
+    lv_obj_set_style_radius(s_procBox, CP_S(6), 0);
     lv_obj_set_style_bg_color(s_procBox, kBg, 0);
     lv_obj_set_style_bg_opa(s_procBox, LV_OPA_90, 0);
     lv_obj_set_style_border_color(s_procBox, kAccent, 0);
-    lv_obj_set_style_border_width(s_procBox, 2, 0);
+    lv_obj_set_style_border_width(s_procBox, CP_S(2), 0);
     s_procLabel = lv_label_create(s_procBox);
     lv_obj_set_style_text_font(s_procLabel, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_procLabel, kAccent, 0);
@@ -706,14 +746,14 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     lv_obj_remove_style_all(s_addRow);
     lv_obj_add_flag(s_addRow, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_add_flag(s_addRow, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-    lv_obj_set_size(s_addRow, 312, kLaneH);
+    lv_obj_set_size(s_addRow, CP_S(g_areaW - 8), CP_S(kLaneH));
     place(s_addRow, 0, kRulerH + 4);
-    lv_obj_set_style_radius(s_addRow, 4, 0);
+    lv_obj_set_style_radius(s_addRow, CP_S(4), 0);
     lv_obj_set_style_bg_color(s_addRow, kLane, 0);
     lv_obj_set_style_bg_opa(s_addRow, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_addRow, lv_color_lighten(kLane, 40), LV_STATE_PRESSED);
     lv_obj_set_style_border_color(s_addRow, kAccent, 0);
-    lv_obj_set_style_border_width(s_addRow, 1, 0);
+    lv_obj_set_style_border_width(s_addRow, CP_S(1), 0);
     lv_obj_set_style_border_opa(s_addRow, LV_OPA_50, 0);
     lv_obj_remove_flag(s_addRow, LV_OBJ_FLAG_SCROLLABLE);
     focus_frame(s_addRow);
@@ -723,12 +763,12 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
         lv_obj_set_style_text_color(l, kAccent, 0);
         lv_label_set_text(l, LV_SYMBOL_PLUS "  ADD TRACK");
-        lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, CP_S(10), 0);
         s_addInfo = lv_label_create(s_addRow);
         lv_obj_set_style_text_font(s_addInfo, &lv_font_montserrat_10, 0);
         lv_obj_set_style_text_color(s_addInfo, kDim, 0);
         lv_label_set_text(s_addInfo, "");
-        lv_obj_align(s_addInfo, LV_ALIGN_RIGHT_MID, -10, 0);
+        lv_obj_align(s_addInfo, LV_ALIGN_RIGHT_MID, CP_S(-10), 0);
     }
 
     s_timeline = lv_obj_create(body);
@@ -736,9 +776,9 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     lv_obj_set_flex_grow(s_timeline, 1);
     lv_obj_set_style_bg_color(s_timeline, kPanel, 0);
     lv_obj_set_style_bg_opa(s_timeline, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(s_timeline, 4, 0);
-    lv_obj_set_style_pad_top(s_timeline, 2, 0);
-    lv_obj_set_style_pad_hor(s_timeline, 2, 0);
+    lv_obj_set_style_radius(s_timeline, CP_S(4), 0);
+    lv_obj_set_style_pad_top(s_timeline, CP_S(2), 0);
+    lv_obj_set_style_pad_hor(s_timeline, CP_S(2), 0);
     lv_obj_set_scroll_dir(s_timeline, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(s_timeline, LV_SCROLLBAR_MODE_OFF);
     elements_build_minimap(s_root);
@@ -748,16 +788,16 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
      * fifth until lit (show_meters). */
     lv_obj_t* meters = lv_obj_create(body);
     lv_obj_remove_style_all(meters);
-    lv_obj_set_width(meters, kMeterW);
+    lv_obj_set_width(meters, CP_S(kMeterW));
     lv_obj_remove_flag(meters, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(meters, LV_OBJ_FLAG_CLICKABLE);
     s_meterCol = meters;
     for (int t = 0; t < kTracks; ++t) {
         lv_obj_t* well = lv_obj_create(meters);
         lv_obj_remove_style_all(well);
-        lv_obj_set_pos(well, 0, kRulerH + 4 + t * (kLaneH + kLaneGap));
-        lv_obj_set_size(well, kMeterW, kLaneH);
-        lv_obj_set_style_radius(well, 2, 0);
+        lv_obj_set_pos(well, 0, CP_S(kRulerH + 4 + t * (kLaneH + kLaneGap)));
+        lv_obj_set_size(well, CP_S(kMeterW), CP_S(kLaneH));
+        lv_obj_set_style_radius(well, CP_S(2), 0);
         lv_obj_set_style_bg_color(well, kWell, 0);
         lv_obj_set_style_bg_opa(well, LV_OPA_COVER, 0);
         lv_obj_remove_flag(well, LV_OBJ_FLAG_SCROLLABLE);
@@ -767,8 +807,8 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
             for (int i = 0; i < kMeterSegs; ++i) {
                 lv_obj_t* seg = lv_obj_create(well);
                 lv_obj_remove_style_all(seg);
-                lv_obj_set_pos(seg, 2 + c * 4, kLaneH - 2 - i * 3);
-                lv_obj_set_size(seg, 2, 2);
+                lv_obj_set_pos(seg, CP_S(2 + c * 4), CP_S(kLaneH - 2 - i * 3));
+                lv_obj_set_size(seg, CP_S(2), CP_S(2));
                 lv_obj_set_style_bg_color(seg, i >= 9 ? kMute : i >= 7 ? kKitT : kWave, 0);
                 lv_obj_set_style_bg_opa(seg, LV_OPA_20, 0);
                 lv_obj_remove_flag(seg, LV_OBJ_FLAG_CLICKABLE);
@@ -779,7 +819,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         }
         s_meterWell[t] = well;
     }
-    size_lanes(kShownTracks);
+    size_lanes(shown_tracks());
     /* Over the timeline and the meters, made after it: a sibling drawn
      * later covers it, and the add row was a strip of outline under the
      * timeline's panel. */
@@ -794,10 +834,10 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
      * could do. */
     constexpr int32_t kToolW = 74, kToolPitch = 78, kToolH = 28;
     s_tools[0] = lv_CreateEditableButton(s_root);
-    lv_obj_set_size(s_tools[0], kToolW, kToolH);
-    place(s_tools[0], 6, ARR_Y(204));
+    lv_obj_set_size(s_tools[0], CP_S(aw(6, kToolW)), CP_S(kToolH));
+    place(s_tools[0], ax(6), ARR_Y(204) + g_areaDH);
     lv_obj_set_style_pad_all(s_tools[0], 0, 0);
-    lv_obj_set_style_radius(s_tools[0], 4, 0);
+    lv_obj_set_style_radius(s_tools[0], CP_S(4), 0);
     lv_obj_set_style_shadow_width(s_tools[0], 0, 0);
     lv_obj_set_style_bg_color(s_tools[0], kPanel, 0);
     lv_obj_set_style_bg_color(s_tools[0], kAccent, LV_STATE_EDITED);
@@ -819,28 +859,23 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
         { "CLIP EDIT", clip_edit_cb },
     };
     for (int i = 0; i < 3; ++i) {
-        s_tools[i + 1] = tool_button(s_root, kToolW, kTools[i].text, kTools[i].cb);
-        lv_obj_set_height(s_tools[i + 1], kToolH);
-        place(s_tools[i + 1], 6 + (i + 1) * kToolPitch, ARR_Y(204));
+        const int32_t x = 6 + (i + 1) * kToolPitch;
+        s_tools[i + 1] = tool_button(s_root, aw(x, kToolW), kTools[i].text, kTools[i].cb);
+        lv_obj_set_height(s_tools[i + 1], CP_S(kToolH));
+        place(s_tools[i + 1], ax(x), ARR_Y(204) + g_areaDH);
     }
     /* Two words: the size MOVE is set in. */
     lv_obj_set_style_text_font(lv_obj_get_child(s_tools[3], 0), &lv_font_montserrat_10, 0);
-#ifdef ARR_USE_ENCODER
-    s_toolGroup = lv_group_create();
-    for (int t = 0; t < kBlockTools; ++t) lv_group_add_obj(s_toolGroup, s_tools[t]);
     /* The region's handle: nothing to see (the band on the ruler is what
      * shows), only something editable for the encoder to turn. */
     s_regionHandle = lv_CreateEditableButton(s_root);
     lv_obj_add_flag(s_regionHandle, LV_OBJ_FLAG_FLOATING);
-    lv_obj_set_size(s_regionHandle, 1, 1);
+    lv_obj_set_size(s_regionHandle, CP_S(1), CP_S(1));
     lv_obj_set_style_bg_opa(s_regionHandle, LV_OPA_TRANSP, 0);
     lv_obj_set_style_outline_width(s_regionHandle, 0, LV_STATE_FOCUS_KEY);
     lv_obj_add_event_cb(s_regionHandle, region_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(s_regionHandle, region_cb, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(s_regionHandle, region_cb, LV_EVENT_FOCUSED, nullptr);
-    s_regionGroup = lv_group_create();
-    lv_group_add_obj(s_regionGroup, s_regionHandle);
-#endif
     s_regionEdit = RegionEdit::None;
     s_toolMode = false;
     seqs_build_keys(s_root);
@@ -852,9 +887,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     sync_transport();
     if (!engine()) note("No song engine on this platform.");
 
-#ifdef ARR_USE_ENCODER
     if (s_encGroup && s_projBtn) lv_group_focus_obj(s_projBtn);
-#endif
 
     s_timer = lv_timer_create(tick_cb, kTickMs, nullptr);
     sound_keeper_start();
@@ -899,11 +932,6 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
             sound_keeper_cb(nullptr);   // the instrument starts loading now, not in 100 ms
             update_info();
             if (s_timer) lv_timer_resume(s_timer);
-#ifdef ARR_USE_ENCODER
-            /* The knob to what is on top: the songs, SEQS or the lanes. */
-            if (indev_encoderTop && s_encGroup)
-                lv_indev_set_group(indev_encoderTop, s_overlayGroup ? s_overlayGroup : s_encGroup);
-#endif
             if (!s_overlay) seqs_overlay_closed();
             /* A kit picked away from here, answered "New track" on the way
              * in (core SongSounds::resolveKitChoice()). */
@@ -931,9 +959,6 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
             /* The bar goes back to the logo for whatever comes next. */
             s_visible = false;
             if (s_timer) lv_timer_pause(s_timer);
-#ifdef ARR_USE_ENCODER
-            if (indev_encoderTop && s_prevEncGroup) lv_indev_restore_group(indev_encoderTop, s_prevEncGroup);
-#endif
         });
     }
     return s_root;
@@ -971,11 +996,9 @@ void Arrange_destroy(lv_obj_t* root)
     s_soundPads = false;
     /* The song keeps playing when the screen closes -- it is the song
      * engine's, not this screen's. Only the widgets go. */
-#ifdef ARR_USE_ENCODER
-    if (s_overlayGroup) { lv_group_delete(s_overlayGroup); s_overlayGroup = nullptr; }
-    if (s_toolGroup) { lv_group_delete(s_toolGroup); s_toolGroup = nullptr; }
-    if (s_regionGroup) { lv_group_delete(s_regionGroup); s_regionGroup = nullptr; }
-#endif
+    crosspad_gui::nav_group_close(s_overlayGroup);
+    crosspad_gui::nav_group_close(s_toolGroup);
+    crosspad_gui::nav_group_close(s_regionGroup);
     elements_destroy();
     s_toolMode = false;
     s_regionEdit = RegionEdit::None;
@@ -1018,14 +1041,7 @@ void Arrange_destroy(lv_obj_t* root)
     s_headCol = s_meterCol = nullptr;
     s_zoomBtn = s_loopBtn = s_syncBtn = s_quantBtn = s_editBtn = s_projBtn = s_followBtn = nullptr;
 
-#ifdef ARR_USE_ENCODER
-    if (indev_encoderTop && s_prevEncGroup) lv_indev_restore_group(indev_encoderTop, s_prevEncGroup);
-    if (s_encGroup) {
-        lv_group_delete(s_encGroup);
-        s_encGroup = nullptr;
-    }
-    s_prevEncGroup = nullptr;
-#endif
+    crosspad_gui::nav_group_close(s_encGroup);
 
     if (root) lv_obj_delete_async(root);
 }
