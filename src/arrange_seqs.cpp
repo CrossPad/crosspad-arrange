@@ -164,6 +164,7 @@ void load_model()
     if (!used(s_sel)) {
         s_sel = -1;
         for (int k = 0; k < kSlots && s_sel < 0; ++k) if (used(k)) s_sel = k;
+        if (s_sel < 0) s_sel = 0;   // an empty song: the encoder's cursor still stands somewhere
     }
     if (s_rsel >= (int)M.order.size()) s_rsel = M.order.empty() ? 0 : (int)M.order.size() - 1;
 }
