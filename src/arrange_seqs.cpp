@@ -467,13 +467,8 @@ void ef_cb(lv_event_t* e)
                 return;
             }
             case 2: {
-                lv_indev_t* in = lv_indev_active();
-                if (!in) return;
-                lv_point_t p;
-                lv_indev_get_point(in, &p);
-                lv_area_t a;
-                lv_obj_get_coords(U.efSw, &a);
-                const int c = (p.x - a.x1) / 18;
+                if (!lv_indev_active()) return;
+                const int c = cp_touch_in(U.efSw).x / 18;
                 if (c >= 0 && c < SongSeq::kColours) {
                     const int k = s_sel;
                     change([&](AudioSong& s, uint32_t) { s.seqs[k].colour = (uint8_t)c; });

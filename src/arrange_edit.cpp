@@ -314,7 +314,7 @@ void block_drag_cb(lv_event_t* e)
         select(s_blocks[k].track, s_blocks[k].index);
         s_drag = {};
         s_drag.obj = o;
-        lv_indev_get_point(in, &s_drag.start);
+        s_drag.start = cp_touch_in(nullptr);
         s_drag.x0 = cp_unscale(lv_obj_get_x(o));
         s_drag.y0 = cp_unscale(lv_obj_get_y(o));
         s_drag.track0 = s_drag.land = s_blocks[k].track;
@@ -341,8 +341,7 @@ void block_drag_cb(lv_event_t* e)
     }
     if (!s_drag.obj || o != s_drag.obj || !in) return;
     if (code == LV_EVENT_PRESSING) {
-        lv_point_t p;
-        lv_indev_get_point(in, &p);
+        const lv_point_t p = cp_touch_in(nullptr);
         const int32_t pitch = kLaneH + kLaneGap;
         const int32_t dx = p.x - s_drag.start.x, dy = p.y - s_drag.start.y;
         int db = (int)((dx + (dx >= 0 ? s_pxPerBar / 2 : -s_pxPerBar / 2)) / std::max<int32_t>(1, s_pxPerBar));

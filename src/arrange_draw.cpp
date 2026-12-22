@@ -321,12 +321,11 @@ static void block_cb(lv_event_t* e)
     if (k < 0 || k >= s_blockCount) return;
     lv_indev_t* in = lv_indev_active();
     if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
-        if (in) lv_indev_get_point(in, &s_blockPressAt);
+        s_blockPressAt = cp_touch_in(nullptr);
         return;
     }
     if (lv_event_get_code(e) == LV_EVENT_CLICKED && in && lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) {
-        lv_point_t p;
-        lv_indev_get_point(in, &p);
+        const lv_point_t p = cp_touch_in(nullptr);
         if (std::abs(p.x - s_blockPressAt.x) > 12 || std::abs(p.y - s_blockPressAt.y) > 12) return;
     }
     select(s_blocks[k].track, s_blocks[k].index);
@@ -413,13 +412,8 @@ static int32_t   s_rulerTo = -1;
 /// The bar under the finger on the ruler, or -1.
 static int32_t ruler_bar(lv_event_t* e)
 {
-    lv_indev_t* in = lv_indev_active();
-    if (!in || s_pxPerBar <= 0) return -1;
-    lv_point_t p;
-    lv_indev_get_point(in, &p);
-    lv_area_t a;
-    lv_obj_get_coords((lv_obj_t*)lv_event_get_target(e), &a);
-    const int32_t x = p.x - a.x1;
+    if (!lv_indev_active() || s_pxPerBar <= 0) return -1;
+    const int32_t x = cp_touch_in((lv_obj_t*)lv_event_get_target(e)).x;
     return x < 0 ? -1 : x / s_pxPerBar + (int32_t)s_viewStart;
 }
 
