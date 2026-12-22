@@ -101,7 +101,6 @@ struct Ui {
     lv_timer_t* popTimer = nullptr;
     lv_obj_t* knob = nullptr;
     lv_group_t* group = nullptr;
-    lv_group_t* groupBefore = nullptr;
     lv_timer_t* timer = nullptr;
     /* Under a sequence opened in the lanes. */
     lv_obj_t* laneKey[4] = {};
@@ -896,22 +895,16 @@ void knob_cb(lv_event_t* e)
 
 void take_encoder(bool on)
 {
-#ifdef ARR_USE_ENCODER
-    if (!indev_encoderTop || !U.group) return;
-    if (on) {
-        if (lv_indev_get_group(indev_encoderTop) != U.group) {
-            U.groupBefore = lv_indev_get_group(indev_encoderTop);
-            lv_indev_set_group(indev_encoderTop, U.group);
-        }
-        lv_group_focus_obj(U.knob);
-        lv_group_set_editing(U.group, true);
-    } else if (lv_indev_get_group(indev_encoderTop) == U.group) {
-        if (U.groupBefore) lv_indev_restore_group(indev_encoderTop, U.groupBefore);
-        U.groupBefore = nullptr;
+    if (!on) {
+        crosspad_gui::nav_group_close(U.group);
+        return;
     }
-#else
-    (void)on;
-#endif
+    if (!U.group) {
+        U.group = crosspad_gui::nav_group_open();
+        lv_group_add_obj(U.group, U.knob);
+    }
+    lv_group_focus_obj(U.knob);
+    lv_group_set_editing(U.group, true);
 }
 
 // ── the timer ──────────────────────────────────────────────────────────────
@@ -934,11 +927,9 @@ void tick(lv_timer_t*)
     else if (s_view == View::Grid && s_st.playing && used(s_st.slot) && U.tProg[s_st.slot])
         lv_obj_set_width(U.tProg[s_st.slot], CP_S((int32_t)(tile_w() * s_st.frac)));
     else if (s_view == View::Song) render_song(false);
-#ifdef ARR_USE_ENCODER
     /* A long press drops edit mode; the knob is only ever turned. */
-    if (U.group && indev_encoderTop && lv_indev_get_group(indev_encoderTop) == U.group && !lv_group_get_editing(U.group))
+    if (U.group && crosspad_gui::nav_group() == U.group && !lv_group_get_editing(U.group))
         lv_group_set_editing(U.group, true);
-#endif
     paint_leds();
 }
 
@@ -1047,8 +1038,6 @@ void build()
     lv_obj_set_pos(U.popText, CP_S(12), CP_S(22));
     show(U.pop, false);
 
-#ifdef ARR_USE_ENCODER
-    U.group = lv_group_create();
     U.knob = lv_CreateEditableButton(U.root);
     lv_obj_add_flag(U.knob, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_size(U.knob, CP_S(1), CP_S(1));
@@ -1056,8 +1045,6 @@ void build()
     lv_obj_set_style_outline_width(U.knob, 0, LV_STATE_FOCUS_KEY);
     lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_CLICKED, nullptr);
-    lv_group_add_obj(U.group, U.knob);
-#endif
     U.timer = lv_timer_create(tick, kTickMs, nullptr);
     show(U.root, false);
 }
@@ -1107,9 +1094,7 @@ void set_play_hook(bool on) { crosspad::songTransport().setPlayHook(on ? play_ho
 bool back_slot(void*)
 {
     if (seqs_back()) return true;
-#ifdef ARR_USE_ENCODER
     if (U.group) lv_group_set_editing(U.group, false);
-#endif
     return false;
 }
 
@@ -1314,13 +1299,11 @@ void seqs_paint_keys()
     set_text_fmt(l, "%u · %s · %u", (unsigned)(s_seq + 1), name.c_str(), (unsigned)bars);
 }
 
-#ifdef ARR_USE_ENCODER
 void seqs_group_add(lv_group_t* g)
 {
     if (s_seq < 0 || s_toolMode) return;
     for (auto* k : U.laneKey) if (k) lv_group_add_obj(g, k);
 }
-#endif
 
 bool seqs_pads_active() { return s_padsOn; }
 
@@ -1331,10 +1314,8 @@ void seqs_destroy()
     set_back_slot(false);
     if (U.popTimer) lv_timer_delete(U.popTimer);
     if (U.timer) lv_timer_delete(U.timer);
-#ifdef ARR_USE_ENCODER
     take_encoder(false);
-    if (U.group) lv_group_delete(U.group);
-#endif
+    crosspad_gui::nav_group_close(U.group);
     U = Ui{};
     s_view = View::None;
     s_held = -1;

@@ -3,6 +3,7 @@
 
 #include "arrange_internal.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 namespace arrange_ui {
 
@@ -120,13 +121,11 @@ void enter_tools()
     }
     s_toolMode = true;
     paint_tools();
-#ifdef ARR_USE_ENCODER
-    if (s_toolGroup && indev_encoderTop) {
-        lv_group_set_editing(s_toolGroup, false);
-        lv_indev_set_group(indev_encoderTop, s_toolGroup);
-        lv_group_focus_obj(s_tools[0]);
+    if (!s_toolGroup) {
+        s_toolGroup = crosspad_gui::nav_group_open();
+        for (int t = 0; t < kBlockTools; ++t) lv_group_add_obj(s_toolGroup, s_tools[t]);
     }
-#endif
+    lv_group_focus_obj(s_tools[0]);
 }
 
 /// Back up to the blocks, on the one selected.
@@ -138,18 +137,13 @@ static void leave_tools()
     s_toolMode = false;
     set_move_axis(MoveAxis::None);
     paint_tools();
-#ifdef ARR_USE_ENCODER
-    if (s_toolGroup) lv_group_set_editing(s_toolGroup, false);
-    if (s_encGroup && indev_encoderTop) {
-        lv_indev_set_group(indev_encoderTop, s_encGroup);
-        for (int i = 0; i < s_blockCount; ++i) {
-            if (s_blocks[i].track == s_selTrack && s_blocks[i].index == s_selIndex) {
-                lv_group_focus_obj(s_blocks[i].obj);
-                break;
-            }
+    crosspad_gui::nav_group_close(s_toolGroup);
+    for (int i = 0; i < s_blockCount; ++i) {
+        if (s_blocks[i].track == s_selTrack && s_blocks[i].index == s_selIndex) {
+            lv_group_focus_obj(s_blocks[i].obj);
+            break;
         }
     }
-#endif
 }
 
 static void scroll_to_selected()
@@ -259,9 +253,7 @@ void move_cb(lv_event_t* e)
             return;
         }
         enter_tools();
-#ifdef ARR_USE_ENCODER
         if (s_toolGroup && s_toolMode) lv_group_set_editing(s_toolGroup, true);
-#endif
         if (s_moveAxis == MoveAxis::None) set_move_axis(MoveAxis::Bars);
         return;
     }
@@ -684,18 +676,17 @@ void enter_region_edit()
     s_regionEdit = RegionEdit::Start;
     region_changed();
     sync_transport();
-#ifdef ARR_USE_ENCODER
-    if (s_regionGroup && indev_encoderTop) {
-        /* Not armed while the handle is focused: lv_group_focus_obj() first
-         * drops edit mode, and the FOCUSED that sends would read as the knob
-         * leaving a region already being turned. */
-        s_regionArmed = false;
-        lv_indev_set_group(indev_encoderTop, s_regionGroup);
-        lv_group_focus_obj(s_regionHandle);
-        lv_group_set_editing(s_regionGroup, true);
-        s_regionArmed = true;
+    /* Not armed while the handle is focused: lv_group_focus_obj() first
+     * drops edit mode, and the FOCUSED that sends would read as the knob
+     * leaving a region already being turned. */
+    s_regionArmed = false;
+    if (!s_regionGroup) {
+        s_regionGroup = crosspad_gui::nav_group_open();
+        lv_group_add_obj(s_regionGroup, s_regionHandle);
     }
-#endif
+    lv_group_focus_obj(s_regionHandle);
+    lv_group_set_editing(s_regionGroup, true);
+    s_regionArmed = true;
 }
 
 static void leave_region_edit()
@@ -703,10 +694,7 @@ static void leave_region_edit()
     if (s_regionEdit == RegionEdit::None) return;
     s_regionEdit = RegionEdit::None;
     s_regionArmed = false;
-#ifdef ARR_USE_ENCODER
-    if (s_regionGroup) lv_group_set_editing(s_regionGroup, false);
-    if (s_encGroup && indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_encGroup);
-#endif
+    crosspad_gui::nav_group_close(s_regionGroup);
     rebuild_timeline();
     update_info();
     /* The status line still says "turn ... click for done": it says the result. */
@@ -986,9 +974,7 @@ static void merge_tracks_cb(lv_event_t*)
         lv_obj_set_style_text_font(l, &lv_font_montserrat_18, 0);
         set_text_fmt(l, "%d", t + 1);
         lv_obj_center(l);
-#ifdef ARR_USE_ENCODER
         if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, b);
-#endif
         s_mergeToggles[t] = b;
     }
     paint_merge_toggles();

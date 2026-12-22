@@ -3,6 +3,7 @@
 
 #include "arrange_internal.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 namespace arrange_ui {
 
@@ -18,11 +19,7 @@ void close_overlay()
     s_songsEntry = false;
     elements_overlay_closed();
     if (!s_overlay) return;
-#ifdef ARR_USE_ENCODER
-    if (indev_encoderTop && s_encGroup) lv_indev_set_group(indev_encoderTop, elements_group_after_overlay(s_encGroup));
-    lv_group_delete_deferred(s_overlayGroup);     // the click that closed it is still being read
-    s_overlayGroup = nullptr;
-#endif
+    crosspad_gui::nav_group_close(s_overlayGroup);
     lv_obj_delete_async(s_overlay);
     s_overlay = nullptr;
     s_songList = nullptr;
@@ -45,10 +42,7 @@ lv_obj_t* overlay_open()
     lv_obj_set_style_pad_all(s_overlay, CP_S(6), 0);
     lv_obj_set_style_pad_row(s_overlay, CP_S(3), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
-#ifdef ARR_USE_ENCODER
-    s_overlayGroup = lv_group_create();
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_overlayGroup);
-#endif
+    s_overlayGroup = crosspad_gui::nav_group_open();
     return s_overlay;
 }
 
@@ -78,9 +72,7 @@ lv_obj_t* overlay_item(const char* text, lv_event_cb_t cb, void* ud, bool accent
     lv_obj_set_width(l, LV_PCT(100));
     lv_label_set_text(l, text);
     lv_obj_center(l);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, b);
-#endif
     return b;
 }
 
@@ -134,9 +126,7 @@ static lv_obj_t* head_button(lv_obj_t* head, const char* text, bool accent, lv_e
     lv_obj_set_height(l, CP_S(cp_unscale(lv_font_get_line_height(&lv_font_montserrat_14))));
     lv_label_set_text(l, text);
     lv_obj_center(l);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, b);
-#endif
     return b;
 }
 
@@ -230,9 +220,7 @@ static lv_obj_t* list_row(const char* name, const char* value, lv_event_cb_t cb,
     lv_obj_set_style_max_width(v, LV_PCT(60), 0);
     lv_obj_set_height(v, CP_S(line));
     lv_label_set_text(v, value ? value : "");
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, r);
-#endif
     return r;
 }
 
@@ -356,13 +344,11 @@ static void rename_cb(lv_event_t*)
     lv_keyboard_set_textarea(kb, s_nameArea);
     lv_obj_add_event_cb(kb, rename_done_cb, LV_EVENT_READY, nullptr);
     lv_obj_add_event_cb(kb, rename_done_cb, LV_EVENT_CANCEL, nullptr);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) {
         lv_group_add_obj(s_overlayGroup, kb);
         lv_group_focus_obj(kb);
         lv_group_set_editing(s_overlayGroup, true);
     }
-#endif
 }
 
 static void delete_confirmed_cb(lv_event_t*)
@@ -388,9 +374,7 @@ static void delete_cb(lv_event_t*)
               "The first song left opens instead, or a new one.");
     lv_obj_t* keep = list_row("Keep it", nullptr, song_edit_cb);
     emphasise_row(list_row(LV_SYMBOL_TRASH "  Delete", nullptr, delete_confirmed_cb), kMute);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_focus_obj(keep);
-#endif
 }
 
 /// What the export wrote, where, and what it left out -- or why it did not.
@@ -418,9 +402,7 @@ void export_done(bool ok)
     else if (ok)    list_note("Open the .als on the card in Live 12, or copy the song's folder off it first.");
     lv_obj_t* done = list_row(LV_SYMBOL_OK "  OK", nullptr, [](lv_event_t*) { close_overlay(); });
     emphasise_row(done, kAccent);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_focus_obj(done);
-#endif
 }
 
 static void export_cb(lv_event_t*)
@@ -478,9 +460,7 @@ static void song_edit_cb(lv_event_t*)
     lv_obj_set_style_text_color(del, kMute, 0);
     list_note("Tempo: click, turn, click. Clips keep their speed -- each block is resized to what its "
               "file lasts at the new tempo. SYNC plays the sequencer at it.");
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_focus_obj(s_tempoItem);
-#endif
 }
 
 /// Open project @p i of the list, or a new "Song N" with -1.
@@ -597,13 +577,11 @@ static void move_window(size_t from, size_t anchor, size_t focus)
         lv_obj_update_layout(s_songList);
         if (lv_obj_t* b = a ? project_row(m.anchor) : nullptr)
             lv_obj_scroll_to_y(s_songList, CP_S(cp_unscale(lv_obj_get_y(b)) - onScreen), LV_ANIM_OFF);
-#ifdef ARR_USE_ENCODER
         if (lv_obj_t* f = project_row(m.focus); f && s_overlayGroup) {
             lv_group_focus_obj(f);
             lv_obj_scroll_to_view(f, LV_ANIM_OFF);
             s_lastSong = m.focus;
         }
-#endif
         s_projBuilding = false;
     }, nullptr);
 }
@@ -701,9 +679,7 @@ void fill_projects()
          * the top, so scrolling to one would not move the list. */
         lv_obj_update_layout(s_overlay);
         lv_obj_scroll_to_view(focus, LV_ANIM_OFF);
-#ifdef ARR_USE_ENCODER
         if (s_overlayGroup) lv_group_focus_obj(focus);
-#endif
     }
     s_projBuilding = false;
 }

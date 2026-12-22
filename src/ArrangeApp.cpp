@@ -73,6 +73,7 @@
 
 #include "arrange_internal.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 namespace arrange_ui {
 
@@ -374,13 +375,10 @@ lv_obj_t* s_mixPanSlider[kTracks] = {};
 lv_obj_t* s_mixMeter[kTracks][2] = {};     ///< a bar a side beside the fader
 float     s_mixShown[kTracks][2] = {};
 
-#ifdef ARR_USE_ENCODER
 lv_group_t* s_encGroup = nullptr;
-static lv_group_t* s_prevEncGroup = nullptr;
 lv_group_t* s_overlayGroup = nullptr;
 lv_group_t* s_toolGroup = nullptr;    // MOVE/DUP/DEL while a block is clicked
 lv_group_t* s_regionGroup = nullptr;  // the region handle while L or R is turned
-#endif
 bool s_toolMode = false;
 MoveAxis  s_moveAxis = MoveAxis::None;
 lv_obj_t* s_moveArrows[4] = {};       // left, right, up, down; children of the timeline
@@ -547,14 +545,8 @@ using namespace arrange_ui;
 
 lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
 {
-#ifdef ARR_USE_ENCODER
-    if (indev_encoderTop) s_prevEncGroup = lv_indev_get_group(indev_encoderTop);
-    if (!s_encGroup) {
-        s_encGroup = lv_group_create();
-        lv_group_set_focus_cb(s_encGroup, enc_focus_cb);
-    }
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_encGroup);
-#endif
+    s_encGroup = crosspad_gui::nav_group_open();
+    lv_group_set_focus_cb(s_encGroup, enc_focus_cb);
 
     lv_obj_update_layout(parent);
     g_areaW = LV_MAX(320, cp_unscale(lv_obj_get_content_width(parent)));
@@ -877,9 +869,6 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     }
     /* Two words: the size MOVE is set in. */
     lv_obj_set_style_text_font(lv_obj_get_child(s_tools[3], 0), &lv_font_montserrat_10, 0);
-#ifdef ARR_USE_ENCODER
-    s_toolGroup = lv_group_create();
-    for (int t = 0; t < kBlockTools; ++t) lv_group_add_obj(s_toolGroup, s_tools[t]);
     /* The region's handle: nothing to see (the band on the ruler is what
      * shows), only something editable for the encoder to turn. */
     s_regionHandle = lv_CreateEditableButton(s_root);
@@ -890,9 +879,6 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     lv_obj_add_event_cb(s_regionHandle, region_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(s_regionHandle, region_cb, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(s_regionHandle, region_cb, LV_EVENT_FOCUSED, nullptr);
-    s_regionGroup = lv_group_create();
-    lv_group_add_obj(s_regionGroup, s_regionHandle);
-#endif
     s_regionEdit = RegionEdit::None;
     s_toolMode = false;
     seqs_build_keys(s_root);
@@ -904,9 +890,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     sync_transport();
     if (!engine()) note("No song engine on this platform.");
 
-#ifdef ARR_USE_ENCODER
     if (s_encGroup && s_projBtn) lv_group_focus_obj(s_projBtn);
-#endif
 
     s_timer = lv_timer_create(tick_cb, kTickMs, nullptr);
     sound_keeper_start();
@@ -951,11 +935,6 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
             sound_keeper_cb(nullptr);   // the instrument starts loading now, not in 100 ms
             update_info();
             if (s_timer) lv_timer_resume(s_timer);
-#ifdef ARR_USE_ENCODER
-            /* The knob to what is on top: the songs, SEQS or the lanes. */
-            if (indev_encoderTop && s_encGroup)
-                lv_indev_set_group(indev_encoderTop, s_overlayGroup ? s_overlayGroup : s_encGroup);
-#endif
             if (!s_overlay) seqs_overlay_closed();
             /* A kit picked away from here, answered "New track" on the way
              * in (core SongSounds::resolveKitChoice()). */
@@ -983,9 +962,6 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
             /* The bar goes back to the logo for whatever comes next. */
             s_visible = false;
             if (s_timer) lv_timer_pause(s_timer);
-#ifdef ARR_USE_ENCODER
-            if (indev_encoderTop && s_prevEncGroup) lv_indev_restore_group(indev_encoderTop, s_prevEncGroup);
-#endif
         });
     }
     return s_root;
@@ -1023,11 +999,9 @@ void Arrange_destroy(lv_obj_t* root)
     s_soundPads = false;
     /* The song keeps playing when the screen closes -- it is the song
      * engine's, not this screen's. Only the widgets go. */
-#ifdef ARR_USE_ENCODER
-    if (s_overlayGroup) { lv_group_delete(s_overlayGroup); s_overlayGroup = nullptr; }
-    if (s_toolGroup) { lv_group_delete(s_toolGroup); s_toolGroup = nullptr; }
-    if (s_regionGroup) { lv_group_delete(s_regionGroup); s_regionGroup = nullptr; }
-#endif
+    crosspad_gui::nav_group_close(s_overlayGroup);
+    crosspad_gui::nav_group_close(s_toolGroup);
+    crosspad_gui::nav_group_close(s_regionGroup);
     elements_destroy();
     s_toolMode = false;
     s_regionEdit = RegionEdit::None;
@@ -1070,14 +1044,7 @@ void Arrange_destroy(lv_obj_t* root)
     s_headCol = s_meterCol = nullptr;
     s_zoomBtn = s_loopBtn = s_syncBtn = s_quantBtn = s_editBtn = s_projBtn = s_followBtn = nullptr;
 
-#ifdef ARR_USE_ENCODER
-    if (indev_encoderTop && s_prevEncGroup) lv_indev_restore_group(indev_encoderTop, s_prevEncGroup);
-    if (s_encGroup) {
-        lv_group_delete(s_encGroup);
-        s_encGroup = nullptr;
-    }
-    s_prevEncGroup = nullptr;
-#endif
+    crosspad_gui::nav_group_close(s_encGroup);
 
     if (root) lv_obj_delete_async(root);
 }

@@ -8,6 +8,7 @@
 
 #include "arrange_internal.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 #include "crosspad/event/IEventBus.hpp"
 
@@ -118,9 +119,7 @@ crosspad::ContextState s_ctxState = crosspad::ContextState::None;   ///< as last
 
 bool       s_busy = false;                 ///< the shield and the empty encoder group are up
 lv_obj_t*  s_shield = nullptr;
-#ifdef ARR_USE_ENCODER
 lv_group_t* s_busyGroup = nullptr;
-#endif
 
 const crosspad::ElementInfo* find_element(const std::string& ref)
 {
@@ -364,17 +363,11 @@ void set_busy(bool busy)
         lv_obj_add_flag(s_shield, LV_OBJ_FLAG_FLOATING);
         lv_obj_add_flag(s_shield, LV_OBJ_FLAG_CLICKABLE);
         if (s_procBox) lv_obj_move_foreground(s_procBox);
-#ifdef ARR_USE_ENCODER
-        if (!s_busyGroup) s_busyGroup = lv_group_create();
-        if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_busyGroup);
-#endif
+        if (!s_busyGroup) s_busyGroup = crosspad_gui::nav_group_open();
         return;
     }
     if (s_shield) { lv_obj_delete_async(s_shield); s_shield = nullptr; }
-#ifdef ARR_USE_ENCODER
-    if (indev_encoderTop && s_encGroup) lv_indev_set_group(indev_encoderTop, s_overlayGroup && s_overlay ? s_overlayGroup : s_encGroup);
-    if (s_busyGroup) { lv_group_delete_deferred(s_busyGroup); s_busyGroup = nullptr; }
-#endif
+    crosspad_gui::nav_group_close(s_busyGroup);
 }
 
 /// The element block the leave came from, picked again in the song it returned to.
@@ -442,11 +435,7 @@ void show_question()
     lv_obj_t* copy = overlay_key("Make a copy", answer_cb, (void*)(intptr_t)crosspad::ElementNav::Choice::Copy);
     overlay_key("Replace everywhere", answer_cb, (void*)(intptr_t)crosspad::ElementNav::Choice::Replace);
     s_ask = Ask::Question;
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_focus_obj(copy);
-#else
-    (void)copy;
-#endif
 }
 
 /// An edit a power cut ended: kept, or the element put back as it was.
@@ -460,11 +449,7 @@ void show_draft()
     lv_obj_t* keep = overlay_key("Continue", draft_cb, (void*)(intptr_t)kKeepEdit);
     overlay_key("Restore", draft_cb, nullptr);
     s_ask = Ask::Draft;
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_focus_obj(keep);
-#else
-    (void)keep;
-#endif
 }
 
 /// What ElementNav waits for, shown: also when Arrange was closed meanwhile and
@@ -509,23 +494,10 @@ void library_hold_cb(lv_event_t* e)
     lv_obj_t* del = overlay_key(LV_SYMBOL_TRASH " Delete", element_delete_cb);
     lv_obj_set_style_bg_color(del, kMute, 0);
     lv_obj_set_style_text_color(lv_obj_get_child(del, 0), kInk, 0);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_focus_obj(keep);
-#else
-    (void)keep;
-#endif
 }
 
 } // namespace
-
-lv_group_t* elements_group_after_overlay(lv_group_t* base)
-{
-#ifdef ARR_USE_ENCODER
-    return s_busy && s_busyGroup ? s_busyGroup : base;
-#else
-    return base;
-#endif
-}
 
 void elements_overlay_closed()
 {
@@ -558,11 +530,7 @@ void element_delete_done(bool ok)
     for (size_t i = 0; i < report.size() && i < kReportLinesShown; ++i) overlay_note(report[i].c_str());
     if (report.empty()) overlay_note("No card, or the card kept some of its files.");
     lv_obj_t* done = overlay_item(LV_SYMBOL_OK " OK", cancel_cb, nullptr, true);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_focus_obj(done);
-#else
-    (void)done;
-#endif
 }
 
 const char* element_title(const std::string& ref)
@@ -828,7 +796,6 @@ static void mini_tick(crosspad::ISongEngine* se)
     }
 }
 
-#ifdef ARR_USE_ENCODER
 void elements_group_add(lv_group_t* g)
 {
     if (s_soloKey) lv_group_add_obj(g, s_soloKey);
@@ -840,7 +807,6 @@ void elements_group_add(lv_group_t* g)
     }
     if (s_moreKey) lv_group_add_obj(g, s_moreKey);
 }
-#endif
 
 /// An element block's bake moving on: a change of state redraws the timeline, a
 /// bake under way moves its bar.
@@ -1257,9 +1223,7 @@ void elements_destroy()
         s_idleSent = false;
         if (auto* se = engine()) se->idleBaking(false);
     }
-#ifdef ARR_USE_ENCODER
-    if (s_busyGroup) { lv_group_delete(s_busyGroup); s_busyGroup = nullptr; }
-#endif
+    crosspad_gui::nav_group_close(s_busyGroup);
 }
 
 } // namespace arrange_ui

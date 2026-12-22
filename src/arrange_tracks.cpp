@@ -78,9 +78,7 @@ static lv_obj_t* sheet_card(int32_t x, const char* tag, const char* name, const 
         return c;                       // not clickable, not in the group
     }
     lv_obj_add_event_cb(c, cb, LV_EVENT_CLICKED, ud);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, c);
-#endif
     return c;
 }
 
@@ -139,9 +137,7 @@ static void sheet_keys(const char* const* labels, const lv_event_cb_t* cbs, int 
         lv_obj_set_style_text_color(l, kText, 0);
         lv_label_set_text(l, labels[i]);
         lv_obj_center(l);
-#ifdef ARR_USE_ENCODER
         if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, b);
-#endif
         x += w + gap;
     }
 }
@@ -615,9 +611,7 @@ static void confirm_sheet(const char* title, const char* line, const char* line2
         lv_obj_set_style_text_color(l, keys[i].fg, 0);
         lv_label_set_text(l, keys[i].text);
         lv_obj_center(l);
-#ifdef ARR_USE_ENCODER
         if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, b);
-#endif
     }
 }
 
@@ -715,13 +709,11 @@ static void rename_track_sheet()
     lv_keyboard_set_textarea(kb, s_trackNameArea);
     lv_obj_add_event_cb(kb, track_name_done_cb, LV_EVENT_READY, nullptr);
     lv_obj_add_event_cb(kb, track_name_done_cb, LV_EVENT_CANCEL, nullptr);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) {
         lv_group_add_obj(s_overlayGroup, kb);
         lv_group_focus_obj(kb);
         lv_group_set_editing(s_overlayGroup, true);
     }
-#endif
 }
 
 /// TIME STRETCH on an audio track: its blocks keep their bars through a

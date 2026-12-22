@@ -346,9 +346,7 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_ext_click_area(pan, CP_S(8));
     lv_obj_add_event_cb(pan, mix_pan_cb, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)t);
     s_mixPanSlider[t] = pan;
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, pan);
-#endif
 
     /* The fader, and the meter beside it, as a channel strip has them. */
     lv_obj_t* body = lv_obj_create(strip);
@@ -382,9 +380,7 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_ext_click_area(s, CP_S(12));
     lv_obj_add_event_cb(s, mix_fader_cb, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)t);
     s_mixFader[t] = s;
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, s);
-#endif
     /* The cap's room, then L and R. */
     lv_obj_t* gap = lv_obj_create(body);
     lv_obj_remove_style_all(gap);
@@ -431,12 +427,10 @@ static void mix_strip(lv_obj_t* strips, int t, const crosspad::SongTrack& tr)
     lv_obj_set_flex_grow(s_mixMute[t], 1);
     s_mixSolo[t] = make_button(ms, 10, "S", mix_solo_cb, (void*)(intptr_t)t);
     lv_obj_set_flex_grow(s_mixSolo[t], 1);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) {
         lv_group_add_obj(s_overlayGroup, s_mixMute[t]);
         lv_group_add_obj(s_overlayGroup, s_mixSolo[t]);
     }
-#endif
 }
 
 static void mix_done_cb(lv_event_t*)
@@ -483,9 +477,7 @@ void mix_cb(lv_event_t*)
     lv_obj_set_scroll_dir(strips, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(strips, LV_SCROLLBAR_MODE_ACTIVE);
     for (int t = 0; t < shown; ++t) mix_strip(strips, t, tracks[t]);
-#ifdef ARR_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, done);   // after the strips: the first fader has the focus
-#endif
     mix_show();
 }
 

@@ -334,7 +334,6 @@ static void block_cb(lv_event_t* e)
 
 bool s_encOffBlock = false;
 
-#ifdef ARR_USE_ENCODER
 void enc_focus_cb(lv_group_t* g)
 {
     lv_obj_t* f = lv_group_get_focused(g);
@@ -347,11 +346,9 @@ void enc_focus_cb(lv_group_t* g)
     else if (in || onBlock) s_encOffBlock = false;
     seqs_paint_keys();
 }
-#endif
 
 static void rebuild_group()
 {
-#ifdef ARR_USE_ENCODER
     if (!s_encGroup) return;
     lv_obj_t* focused = lv_group_get_focused(s_encGroup);
     lv_group_remove_all_objs(s_encGroup);
@@ -392,7 +389,6 @@ static void rebuild_group()
             }
         }
     }
-#endif
 }
 
 /// S or M on a header: lit in its colour, or dark.
