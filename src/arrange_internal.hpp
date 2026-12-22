@@ -52,13 +52,6 @@
 #include <string>
 #include <vector>
 
-#ifdef ESP_PLATFORM
-extern "C" {
-  extern lv_indev_t* indev_encoderTop;
-}
-#define ARR_USE_ENCODER 1
-#endif
-
 namespace arrange_ui {
 
 inline constexpr int      kTracks   = crosspad::AudioSong::kTracks;
@@ -83,6 +76,16 @@ inline constexpr CtxKeys kCtxElement = {152, 180, 225};
 inline constexpr int32_t kCtxMoreX   = 270;       ///< where ZOOM stood
 inline constexpr int32_t kCrumbsW    = kCtxElement.follow - 4 - 6;   ///< from the row's left edge to FOLLOW
 
+/* The area the screens are laid out on: the export's 320 x 200, or larger
+ * (the simulator's 16:9 fullscreen); set by Arrange_create(). ax() and aw()
+ * stretch an export x and width by the width; g_areaDH is the extra height,
+ * which the lanes and the lists take, the key rows staying at the bottom.
+ * On 320 x 200 they give the export's numbers. */
+extern int32_t g_areaW;
+extern int32_t g_areaDH;
+inline int32_t ax(int32_t x) { return x * g_areaW / 320; }
+inline int32_t aw(int32_t x, int32_t w) { return ax(x + w) - ax(x); }
+
 /* Zoom: pixels per bar -- a whole song on one screen, phrases, single beats
  * (UX 2000 section 7.3: three levels). */
 inline constexpr int32_t  kZoomPx[] = {3, 12, 48};
@@ -104,6 +107,8 @@ inline constexpr int32_t  kLaneH    = 28;     // the export's 31, less the ruler
  * does not have already pushes this block 14 px down; it must not also push
  * it into the keys. */
 inline constexpr int32_t  kLaneGap  = 2;
+/// Lanes on screen: kShownTracks, and one more for every lane's height the area adds.
+inline int shown_tracks() { return kShownTracks + (int)(g_areaDH / (kLaneH + kLaneGap)); }
 /* 80: the export's track head, variant A -- the number in its type's colour,
  * S, M and a seq track's ARM on its line, the name under them. The lanes start on its LANE_X 88
  * and end before the meters, on 302. */
@@ -314,12 +319,10 @@ extern lv_obj_t* s_mixPan[kTracks];
 extern lv_obj_t* s_mixPanSlider[kTracks];
 extern lv_obj_t* s_mixMeter[kTracks][2];
 extern float     s_mixShown[kTracks][2];
-#ifdef ARR_USE_ENCODER
 extern lv_group_t* s_encGroup;
 extern lv_group_t* s_overlayGroup;
 extern lv_group_t* s_toolGroup;
 extern lv_group_t* s_regionGroup;
-#endif
 extern bool s_toolMode;
 extern MoveAxis  s_moveAxis;
 extern lv_obj_t* s_moveArrows[4];
@@ -473,11 +476,9 @@ void seqs_paint_keys();
 /// The encoder took the focus off the picked block (to a header, a key):
 /// the sequence's keys come back under the lanes, the block stays picked.
 extern bool s_encOffBlock;
-#ifdef ARR_USE_ENCODER
 void seqs_group_add(lv_group_t* g);
 /// s_encGroup's focus callback: s_encOffBlock, then the keys.
 void enc_focus_cb(lv_group_t* g);
-#endif
 /// Our pad logic is pushed: the pads launch sequences, not the armed track.
 bool seqs_pads_active();
 void seqs_destroy();
@@ -489,9 +490,7 @@ void elements_refresh_crumbs();
 /// miniature over the timeline's ruler.
 void elements_build_solo(lv_obj_t* heads);
 void elements_build_minimap(lv_obj_t* parent);
-#ifdef ARR_USE_ENCODER
 void elements_group_add(lv_group_t* g);
-#endif
 void elements_tick(crosspad::ISongEngine* se);
 bool elements_back();
 /// The power click, with a question of ElementNav's on the screen: a leave's is
@@ -499,8 +498,6 @@ bool elements_back();
 bool elements_ask_back();
 /// An overlay was closed: it was not the question any more.
 void elements_overlay_closed();
-/// The encoder group to give back when an overlay closes: the job's empty one while it runs.
-lv_group_t* elements_group_after_overlay(lv_group_t* base);
 /// The delete of an element ended: the library is read again, a refusal names its users.
 void element_delete_done(bool ok);
 bool elements_clip_edit();

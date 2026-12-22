@@ -2,6 +2,7 @@
 // the position and the freeze's processing box.
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 
 namespace arrange_ui {
 
@@ -283,13 +284,13 @@ void tick_cb(lv_timer_t*)
         const int32_t x = bar_x(at);
         set_bg(s_playhead, kHead);
         if (lv_obj_has_flag(s_playhead, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(s_playhead, LV_OBJ_FLAG_HIDDEN);
-        if (lv_obj_get_x(s_playhead) != x) lv_obj_set_pos(s_playhead, x, 0);
+        if (cp_unscale(lv_obj_get_x(s_playhead)) != x) lv_obj_set_pos(s_playhead, CP_S(x), 0);
         if (at != shownAt) {
             shownAt = at;
-            const int32_t view = lv_obj_get_content_width(s_timeline);
-            const int32_t left = lv_obj_get_scroll_x(s_timeline);
+            const int32_t view = cp_unscale(lv_obj_get_content_width(s_timeline));
+            const int32_t left = cp_unscale(lv_obj_get_scroll_x(s_timeline));
             if (x < left || x > left + view - 10) {
-                lv_obj_scroll_to_x(s_timeline, x > view / 3 ? x - view / 3 : 0, LV_ANIM_ON);
+                lv_obj_scroll_to_x(s_timeline, CP_S(x > view / 3 ? x - view / 3 : 0), LV_ANIM_ON);
             }
         }
         return;
@@ -305,15 +306,15 @@ void tick_cb(lv_timer_t*)
     set_bg(s_playhead, se->seqTake() != crosspad::SyncTake::None || crosspad::arrangeAudioTake().recording()
                            ? kRec : kHead);
     if (lv_obj_has_flag(s_playhead, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(s_playhead, LV_OBJ_FLAG_HIDDEN);
-    if (lv_obj_get_x(s_playhead) != x) lv_obj_set_pos(s_playhead, x, 0);
+    if (cp_unscale(lv_obj_get_x(s_playhead)) != x) lv_obj_set_pos(s_playhead, CP_S(x), 0);
 
     /* FOLLOW off: the lanes stay where the player put them, and the playhead
      * may run off them. */
     if (!s_follow) return;
-    const int32_t view = lv_obj_get_content_width(s_timeline);
-    const int32_t left = lv_obj_get_scroll_x(s_timeline);
+    const int32_t view = cp_unscale(lv_obj_get_content_width(s_timeline));
+    const int32_t left = cp_unscale(lv_obj_get_scroll_x(s_timeline));
     if (x < left || x > left + view * 2 / 3) {
-        lv_obj_scroll_to_x(s_timeline, x > view / 3 ? x - view / 3 : 0, LV_ANIM_ON);
+        lv_obj_scroll_to_x(s_timeline, CP_S(x > view / 3 ? x - view / 3 : 0), LV_ANIM_ON);
     }
 }
 

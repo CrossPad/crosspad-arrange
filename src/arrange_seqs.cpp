@@ -10,6 +10,7 @@
 // timer acts on it.
 #include "arrange_internal.hpp"
 #include "crosspad-gui/platform/psram_placement.h"
+#include "crosspad-gui/design/cp_scale.h"
 
 #include "crosspad-gui/components/power_gesture.h"
 #include "crosspad-gui/components/ui_text_prompt.h"
@@ -39,7 +40,11 @@ constexpr int kGrid[16] = {12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3}
 constexpr int kSlots = AudioSong::kSeqSlots;
 constexpr const char* kPadLogic = "ArrangeSeqs";
 constexpr int32_t kKeysY = 154, kKeysH = 42;   // root y: the screen's 194 under the 40 px bar
-constexpr int kRows = 3;
+constexpr int kRows = 3;             ///< the song's rows on the export's 320 x 200
+constexpr int kMaxRows = 8;
+/* On a larger area (arrange_internal.hpp): more rows, taller tiles. */
+int song_rows() { return std::min(kMaxRows, kRows + (int)(g_areaDH / 38)); }
+int32_t tile_w() { return aw(4, 75); }
 constexpr uint32_t kTickMs = 40;
 /* LENGTH's taps: the lengths a part usually has. */
 constexpr uint16_t kTapBars[] = {1, 2, 4, 8, 16, 32, 64};
@@ -83,12 +88,12 @@ struct Ui {
     lv_obj_t* efBadge = nullptr;
     lv_obj_t* song = nullptr;
     lv_obj_t* strip = nullptr;
-    lv_obj_t* row[kRows] = {};
-    lv_obj_t* rPad[kRows] = {};
-    lv_obj_t* rName[kRows] = {};
-    lv_obj_t* rPlay[kRows] = {};
-    lv_obj_t* rRep[kRows] = {};
-    lv_obj_t* rProg[kRows] = {};
+    lv_obj_t* row[kMaxRows] = {};
+    lv_obj_t* rPad[kMaxRows] = {};
+    lv_obj_t* rName[kMaxRows] = {};
+    lv_obj_t* rPlay[kMaxRows] = {};
+    lv_obj_t* rRep[kMaxRows] = {};
+    lv_obj_t* rProg[kMaxRows] = {};
     lv_obj_t* sbThumb = nullptr;
     lv_obj_t* keys = nullptr;
     lv_obj_t* pop = nullptr;
@@ -97,7 +102,6 @@ struct Ui {
     lv_timer_t* popTimer = nullptr;
     lv_obj_t* knob = nullptr;
     lv_group_t* group = nullptr;
-    lv_group_t* groupBefore = nullptr;
     lv_timer_t* timer = nullptr;
     /* Under a sequence opened in the lanes. */
     lv_obj_t* laneKey[4] = {};
@@ -161,6 +165,7 @@ void load_model()
     if (!used(s_sel)) {
         s_sel = -1;
         for (int k = 0; k < kSlots && s_sel < 0; ++k) if (used(k)) s_sel = k;
+        if (s_sel < 0) s_sel = 0;   // an empty song: the encoder's cursor still stands somewhere
     }
     if (s_rsel >= (int)M.order.size()) s_rsel = M.order.empty() ? 0 : (int)M.order.size() - 1;
 }
@@ -190,9 +195,9 @@ lv_obj_t* box(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r
 {
     lv_obj_t* o = lv_obj_create(p);
     lv_obj_remove_style_all(o);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
-    lv_obj_set_style_radius(o, r, 0);
+    lv_obj_set_pos(o, CP_S(x), CP_S(y));
+    lv_obj_set_size(o, CP_S(w), CP_S(h));
+    lv_obj_set_style_radius(o, CP_S(r), 0);
     lv_obj_set_style_bg_color(o, C(bg), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -217,8 +222,18 @@ void tap(lv_obj_t* o, lv_event_cb_t cb, intptr_t ud)
 
 void ring(lv_obj_t* o, uint32_t c, int w)
 {
-    lv_obj_set_style_border_width(o, w, 0);
+    lv_obj_set_style_border_width(o, CP_S(w), 0);
     lv_obj_set_style_border_color(o, C(c), 0);
+}
+
+bool s_turning = false;   // the encoder turns the view's cursor (the knob object has the focus)
+bool s_shownTurning = false;
+
+/// The frame of the slot, field or row picked: the focus, or what the keys act on while the encoder is on them.
+void cursor_ring(lv_obj_t* o)
+{
+    lv_obj_set_style_border_width(o, CP_S(2), 0);
+    lv_obj_set_style_border_color(o, s_turning ? lv_color_white() : crosspad_gui::kNavPicked, 0);
 }
 
 void bars_text(char* b, size_t n, uint32_t bars) { std::snprintf(b, n, bars == 1 ? "%u bar" : "%u bars", (unsigned)bars); }
@@ -246,17 +261,37 @@ void popup(const char* title, const char* text)
 
 void key_cb(lv_event_t* e);
 
+/// The encoder's walk: the view's cursor (the knob object), then the soft keys.
+void fill_group()
+{
+    if (!U.group) return;
+    lv_group_remove_all_objs(U.group);
+    lv_group_add_obj(U.group, U.knob);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(U.keys); ++i) lv_group_add_obj(U.group, lv_obj_get_child(U.keys, i));
+}
+
 void soft_keys(const char* const* text, const uint32_t* fg, int n, int primary)
 {
-    lv_obj_clean(U.keys);
-    const int32_t w = (312 - (n - 1) * 4) / n;
+    if ((int)lv_obj_get_child_count(U.keys) != n) {
+        lv_obj_clean(U.keys);
+        const int32_t w = (g_areaW - 8 - (n - 1) * 4) / n;
+        for (int i = 0; i < n; ++i) {
+            lv_obj_t* b = box(U.keys, i * (w + 4), 0, w, kKeysH, 6, PANEL);
+            tap(b, key_cb, i);
+            crosspad_gui::nav_focus_ring(b);
+            label(b, &lv_font_montserrat_14, TXT, "");
+        }
+        fill_group();
+    }
     for (int i = 0; i < n; ++i) {
-        lv_obj_t* b = box(U.keys, i * (w + 4), 0, w, kKeysH, 6, i == primary ? LIME : PANEL);
-        tap(b, key_cb, i);
+        lv_obj_t* b = lv_obj_get_child(U.keys, i);
+        lv_obj_t* l = lv_obj_get_child(b, 0);
+        lv_obj_set_style_bg_color(b, C(i == primary ? LIME : PANEL), 0);
         lv_obj_set_style_bg_color(b, C(i == primary ? 0xB2E63F : PRESS), LV_STATE_PRESSED);
         const bool small = n > 3 && std::strlen(text[i]) > 7;
-        lv_obj_t* l = label(b, small ? &lv_font_montserrat_10 : &lv_font_montserrat_14,
-                            i == primary ? INK : (fg ? fg[i] : TXT), text[i]);
+        lv_obj_set_style_text_font(l, small ? &lv_font_montserrat_10 : &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_color(l, C(i == primary ? INK : (fg ? fg[i] : TXT)), 0);
+        lv_label_set_text(l, text[i]);
         lv_obj_center(l);
     }
 }
@@ -280,8 +315,9 @@ void keep_row_visible()
 {
     const int n = (int)M.order.size();
     if (s_rsel < s_rtop) s_rtop = s_rsel;
-    if (s_rsel > s_rtop + kRows - 1) s_rtop = s_rsel - (kRows - 1);
-    s_rtop = std::max(0, std::min(s_rtop, n > kRows ? n - kRows : 0));
+    const int rows = song_rows();
+    if (s_rsel > s_rtop + rows - 1) s_rtop = s_rsel - (rows - 1);
+    s_rtop = std::max(0, std::min(s_rtop, n > rows ? n - rows : 0));
 }
 
 /// A pad in the planner: the sequence below the selected row, or one more
@@ -351,6 +387,12 @@ void name_done(bool ok, const char* text, void* user)
     render();
 }
 
+void type_name()
+{
+    crosspad_gui::ui_text_prompt("NAME", M.seqs[s_sel].name.c_str(), 0, SongSeq::kNameMax, name_done,
+                                 (void*)(intptr_t)s_sel);
+}
+
 /// EDIT's tile @p i turned by @p d.
 void edit_turn(int d)
 {
@@ -358,6 +400,7 @@ void edit_turn(int d)
     const int k = s_sel;
     char b[32];
     switch (s_ef) {
+        case 0: type_name(); return;
         case 1: {
             const int bars = std::max(1, std::min<int>(SongSeq::kMaxBars, M.seqs[k].bars + d));
             change([&](AudioSong& s, uint32_t spb) { s.seqSetBars(k, (uint32_t)bars, spb); });
@@ -390,9 +433,8 @@ void edit_turn(int d)
     render();
 }
 
-void tile_cb(lv_event_t* e)
+void slot_clicked(int k)
 {
-    const int k = (int)(intptr_t)lv_event_get_user_data(e);
     if (!used(k)) {
         /* An empty slot tapped: as its pad, a new sequence that does not play. */
         change([&](AudioSong& s, uint32_t) { s.seqCreate(k); });
@@ -405,6 +447,8 @@ void tile_cb(lv_event_t* e)
     render();
 }
 
+void tile_cb(lv_event_t* e) { slot_clicked((int)(intptr_t)lv_event_get_user_data(e)); }
+
 void ef_cb(lv_event_t* e)
 {
     const int i = (int)(intptr_t)lv_event_get_user_data(e);
@@ -414,8 +458,7 @@ void ef_cb(lv_event_t* e)
          * the others step on -- the encoder is not the only way in. */
         switch (i) {
             case 0:
-                crosspad_gui::ui_text_prompt("NAME", M.seqs[s_sel].name.c_str(), 0, SongSeq::kNameMax, name_done,
-                                             (void*)(intptr_t)s_sel);
+                type_name();
                 return;
             case 1: {
                 const uint16_t now = M.seqs[s_sel].bars;
@@ -425,13 +468,8 @@ void ef_cb(lv_event_t* e)
                 return;
             }
             case 2: {
-                lv_indev_t* in = lv_indev_active();
-                if (!in) return;
-                lv_point_t p;
-                lv_indev_get_point(in, &p);
-                lv_area_t a;
-                lv_obj_get_coords(U.efSw, &a);
-                const int c = (p.x - a.x1) / 18;
+                if (!lv_indev_active()) return;
+                const int c = cp_touch_in(U.efSw).x / 18;
                 if (c >= 0 && c < SongSeq::kColours) {
                     const int k = s_sel;
                     change([&](AudioSong& s, uint32_t) { s.seqs[k].colour = (uint8_t)c; });
@@ -645,7 +683,8 @@ void render_grid()
         show(U.tProg[k], u && pl);
         if (!u) {
             lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
-            ring(t, EMPTY, 1);
+            if (sel) cursor_ring(t);
+            else     ring(t, EMPTY, 1);
             set_text_fmt(U.tNum[k], "%d", k + 1);
             lv_obj_set_style_text_color(U.tNum[k], C(DIM), 0);
             for (auto* d : U.tDot[k]) show(d, false);
@@ -654,7 +693,8 @@ void render_grid()
         const uint32_t c = colour_of(k), ink = pl ? INK : DIM;
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(t, C(pl ? c : blend(c, BG, 0.22f)), 0);
-        ring(t, sel ? 0xFFFFFF : nx ? AMB : 0, (sel || nx) ? 2 : 0);
+        if (sel) cursor_ring(t);
+        else     ring(t, AMB, nx ? 2 : 0);
         if (pl) set_text_fmt(U.tNum[k], LV_SYMBOL_PLAY " %d", k + 1);
         else    set_text_fmt(U.tNum[k], M.hidden[k] ? "%d  +%d" : "%d", k + 1, M.hidden[k]);
         lv_obj_set_style_text_color(U.tNum[k], C(ink), 0);
@@ -670,7 +710,7 @@ void render_grid()
             show(U.tDot[k][d], d < dots);
             lv_obj_set_style_bg_color(U.tDot[k][d], C(pl ? INK : c), 0);
         }
-        if (pl) lv_obj_set_width(U.tProg[k], (int32_t)(75 * s_st.frac));
+        if (pl) lv_obj_set_width(U.tProg[k], CP_S((int32_t)(tile_w() * s_st.frac)));
     }
     char q[16];
     std::snprintf(q, sizeof q, "Q · %s", used(s_sel) ? kLaunchName[(int)M.seqs[s_sel].launch % 4] : "1 BAR");
@@ -688,7 +728,8 @@ void render_edit()
     for (int i = 0; i < 6; ++i) {
         const bool on = i == s_ef;
         lv_obj_set_style_bg_color(U.ef[i], C(on ? PRESS : PANEL), 0);
-        ring(U.ef[i], LIME, on ? 2 : 0);
+        if (on) cursor_ring(U.ef[i]);
+        else    ring(U.ef[i], 0, 0);
         show(U.efTurn[i], on);
         show(U.efVal[i], i != 2);
         lv_obj_set_style_text_color(U.efVal[i], C(TXT), 0);
@@ -784,7 +825,7 @@ void render_song(bool keys = true)
     lv_obj_invalidate(U.strip);
     const int n = (int)M.order.size();
     const bool songPlays = s_st.playing && s_st.mode == 2;
-    for (int v = 0; v < kRows; ++v) {
+    for (int v = 0; v < song_rows(); ++v) {
         const int i = s_rtop + v;
         lv_obj_t* r = U.row[v];
         if (i >= n) {
@@ -808,7 +849,8 @@ void render_song(bool keys = true)
         lv_obj_set_style_bg_color(r, C(sel ? PRESS : PANEL), 0);
         lv_obj_set_style_border_side(r, pl && !sel ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_FULL, 0);
         if (pl && !sel) ring(r, MINT, 3);
-        else ring(r, 0xFFFFFF, sel ? 2 : 0);
+        else if (sel) cursor_ring(r);
+        else ring(r, 0, 0);
         show(U.rPad[v], true);
         show(U.rRep[v], true);
         lv_obj_set_style_bg_color(U.rPad[v], C(used(k) ? colour_of(k) : EMPTY), 0);
@@ -819,15 +861,16 @@ void render_song(bool keys = true)
         show(U.rPlay[v], pl);
         if (pl) set_text_fmt(U.rPlay[v], LV_SYMBOL_PLAY " %d / %d", s_st.pass + 1, en.repeat);
         show(U.rProg[v], pl);
-        if (pl) lv_obj_set_width(U.rProg[v], (int32_t)(304 * ((float)s_st.pass + s_st.frac) / std::max<int>(en.repeat, 1)));
+        if (pl) lv_obj_set_width(U.rProg[v], CP_S((int32_t)((g_areaW - 16) * ((float)s_st.pass + s_st.frac) / std::max<int>(en.repeat, 1))));
         lv_obj_set_style_bg_color(U.rRep[v], C(en.repeat > 1 ? LIME : WELL), 0);
         lv_obj_t* rl = lv_obj_get_child(U.rRep[v], 0);
         set_text_fmt(rl, "x%d", en.repeat);
         lv_obj_set_style_text_color(rl, C(en.repeat > 1 ? INK : DIM), 0);
     }
-    const int shown = std::max(n, kRows);
-    lv_obj_set_height(U.sbThumb, 112 * kRows / shown);
-    lv_obj_set_y(U.sbThumb, 112 * s_rtop / shown);
+    const int rows = song_rows(), shown = std::max(n, rows);
+    const int32_t sbH = rows * 38 - 2;   // 112 on the export
+    lv_obj_set_height(U.sbThumb, CP_S(sbH * rows / shown));
+    lv_obj_set_y(U.sbThumb, CP_S(sbH * s_rtop / shown));
     if (!keys) return;
     const char* t[4] = {LV_SYMBOL_UP, LV_SYMBOL_DOWN, "DEL", "SEQS"};
     static const uint32_t fg[4] = {TXT, TXT, RED, LIME};
@@ -837,6 +880,7 @@ void render_song(bool keys = true)
 void render()
 {
     if (!U.root) return;
+    s_shownTurning = s_turning;
     show(U.root, s_view != View::None);
     show(U.grid, s_view == View::Grid);
     show(U.edit, s_view == View::Edit);
@@ -848,34 +892,71 @@ void render()
 
 // ── the encoder ────────────────────────────────────────────────────────────
 
-void encoder(int d)
+/// The view's cursor by @p d; false at its end, where the walk goes on to the
+/// soft keys and the top bar.
+bool encoder(int d)
 {
+    if (s_view == View::Edit) {
+        edit_turn(d);
+        return true;
+    }
     if (s_view == View::Grid) {
         int g = 0;
         while (g < kSlots && kGrid[g] != s_sel) ++g;
-        if (g >= kSlots) g = 0;
-        g = std::max(0, std::min(kSlots - 1, g + d));
+        g = g >= kSlots ? 0 : g + d;
+        if (g < 0 || g >= kSlots) return false;
         s_sel = kGrid[g];
-        render();
-    } else if (s_view == View::Edit) {
-        edit_turn(d);
-    } else if (s_view == View::Song) {
-        s_rsel = std::max(0, std::min((int)M.order.size() - 1, s_rsel + d));
+    } else {
+        const int r = s_rsel + d;
+        if (r < 0 || r >= (int)M.order.size()) return false;
+        s_rsel = r;
         keep_row_visible();
-        render();
     }
+    render();
+    return true;
+}
+
+void encoder_leaves(int d)
+{
+    if (d > 0) lv_group_focus_next(U.group);
+    else       lv_group_focus_prev(U.group);
+    if (lv_group_get_focused(U.group) != U.knob) lv_group_set_editing(U.group, false);
 }
 
 void encoder_click()
 {
     if (s_view == View::Grid) {
-        open_follow(s_sel);
+        if (used(s_sel)) open_follow(s_sel);
+        else             slot_clicked(s_sel);
     } else if (s_view == View::Edit) {
+        /* LENGTH to THEN, NAME (a turn types it), then on to the keys. */
+        if (s_ef == 0) encoder_leaves(1);
         s_ef = (s_ef + 1) % 6;
         render();
     } else if (s_view == View::Song) {
         if (!M.order.empty()) play_song_from(s_rsel);
     }
+}
+
+/// Held, the encoder goes to the keys with the slot or the row still picked:
+/// turned there it would have walked past it.
+void knob_let_go(void*)
+{
+    if (!U.group || lv_group_get_focused(U.group) != U.knob || lv_group_get_editing(U.group)) return;
+    lv_indev_wait_release(crosspad_gui::nav_encoder());   // or letting go would click the key
+    lv_group_focus_next(U.group);
+}
+
+/// The knob object is only ever turned: come to, it is turned at once; its
+/// turning ended while it kept the focus, it was held.
+void knob_focus_cb(lv_event_t* e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_DEFOCUSED) { s_turning = false; return; }
+    if (!U.group) return;
+    if (lv_group_get_editing(U.group)) { s_turning = true; return; }
+    if (!s_turning) { lv_group_set_editing(U.group, true); return; }
+    s_turning = false;
+    lv_async_call(knob_let_go, nullptr);
 }
 
 void knob_cb(lv_event_t* e)
@@ -885,27 +966,21 @@ void knob_cb(lv_event_t* e)
     if (code != LV_EVENT_KEY) return;
     const uint32_t key = lv_event_get_key(e);
     const int d = key == LV_KEY_RIGHT || key == LV_KEY_UP ? 1 : (key == LV_KEY_LEFT || key == LV_KEY_DOWN ? -1 : 0);
-    if (d) encoder(d);
+    if (d && !encoder(d)) encoder_leaves(d);
 }
 
 void take_encoder(bool on)
 {
-#ifdef ARR_USE_ENCODER
-    if (!indev_encoderTop || !U.group) return;
-    if (on) {
-        if (lv_indev_get_group(indev_encoderTop) != U.group) {
-            U.groupBefore = lv_indev_get_group(indev_encoderTop);
-            lv_indev_set_group(indev_encoderTop, U.group);
-        }
-        lv_group_focus_obj(U.knob);
-        lv_group_set_editing(U.group, true);
-    } else if (lv_indev_get_group(indev_encoderTop) == U.group) {
-        if (U.groupBefore) lv_indev_restore_group(indev_encoderTop, U.groupBefore);
-        U.groupBefore = nullptr;
+    if (!on) {
+        crosspad_gui::nav_group_close(U.group);
+        return;
     }
-#else
-    (void)on;
-#endif
+    if (!U.group) {
+        U.group = crosspad_gui::nav_group_open();
+        fill_group();
+    }
+    lv_group_focus_obj(U.knob);
+    lv_group_set_editing(U.group, true);
 }
 
 // ── the timer ──────────────────────────────────────────────────────────────
@@ -924,128 +999,127 @@ void tick(lv_timer_t*)
     const bool big = st.playing != s_st.playing || st.mode != s_st.mode || st.slot != s_st.slot ||
                      st.queued != s_st.queued || st.entry != s_st.entry || st.pass != s_st.pass;
     s_st = st;
-    if (big) render();
+    if (big || s_shownTurning != s_turning) render();
     else if (s_view == View::Grid && s_st.playing && used(s_st.slot) && U.tProg[s_st.slot])
-        lv_obj_set_width(U.tProg[s_st.slot], (int32_t)(75 * s_st.frac));
+        lv_obj_set_width(U.tProg[s_st.slot], CP_S((int32_t)(tile_w() * s_st.frac)));
     else if (s_view == View::Song) render_song(false);
-#ifdef ARR_USE_ENCODER
-    /* A long press drops edit mode; the knob is only ever turned. */
-    if (U.group && indev_encoderTop && lv_indev_get_group(indev_encoderTop) == U.group && !lv_group_get_editing(U.group))
-        lv_group_set_editing(U.group, true);
-#endif
     paint_leds();
 }
 
 void build()
 {
     if (U.root || !s_root) return;
-    U.root = box(s_root, 0, 0, 320, 200, 0, BG);
+    U.root = box(s_root, 0, 0, g_areaW, 200 + g_areaDH, 0, BG);
     lv_obj_add_flag(U.root, LV_OBJ_FLAG_CLICKABLE);   // the lanes under it take no touch
 
     /* SEQS: 4 x 4 tiles in pad order. */
-    U.grid = box(U.root, 0, 0, 320, 150, 0, BG);
+    const int32_t bodyH = 150 + g_areaDH;
+    U.grid = box(U.root, 0, 0, g_areaW, bodyH, 0, BG);
+    const int32_t tH = 34 + g_areaDH / 4, tStep = tH + 3;
     for (int g = 0; g < kSlots; ++g) {
         const int k = kGrid[g];
-        lv_obj_t* t = box(U.grid, 4 + (g % 4) * 79, 4 + (g / 4) * 37, 75, 34, 6, BG);
+        const int32_t tx = 4 + (g % 4) * 79;
+        lv_obj_t* t = box(U.grid, ax(tx), 4 + (g / 4) * tStep, aw(tx, 75), tH, 6, BG);
         U.tile[k] = t;
         tap(t, tile_cb, k);
         lv_obj_set_style_clip_corner(t, true, 0);
         U.tNum[k] = label(t, &lv_font_montserrat_10, DIM, "");
-        lv_obj_set_pos(U.tNum[k], 6, 3);
+        lv_obj_set_pos(U.tNum[k], CP_S(6), CP_S(3));
         U.tBars[k] = label(t, &lv_font_montserrat_10, DIM, "");
-        lv_obj_align(U.tBars[k], LV_ALIGN_TOP_RIGHT, -6, 3);
-        U.tNext[k] = box(t, 43, 3, 29, 12, 3, AMB);
+        lv_obj_align(U.tBars[k], LV_ALIGN_TOP_RIGHT, CP_S(-6), CP_S(3));
+        U.tNext[k] = box(t, aw(tx, 75) - 32, 3, 29, 12, 3, AMB);
         lv_obj_center(label(U.tNext[k], &lv_font_montserrat_10, INK, "NEXT"));
         U.tName[k] = label(t, &lv_font_montserrat_14, TXT, "");
-        lv_obj_set_pos(U.tName[k], 6, 14);
-        lv_obj_set_width(U.tName[k], 64);
+        lv_obj_set_pos(U.tName[k], CP_S(6), CP_S(14));
+        lv_obj_set_width(U.tName[k], CP_S(aw(tx, 75) - 11));
         lv_label_set_long_mode(U.tName[k], LV_LABEL_LONG_DOT);
-        for (int d = 0; d < 6; ++d) U.tDot[k][d] = box(t, 6 + d * 5, 30, 3, 2, 0, TXT);
-        U.tProg[k] = box(t, 0, 32, 0, 2, 0, INK);
+        for (int d = 0; d < 6; ++d) U.tDot[k][d] = box(t, 6 + d * 5, tH - 4, 3, 2, 0, TXT);
+        U.tProg[k] = box(t, 0, tH - 2, 0, 2, 0, INK);
         U.tPlus[k] = label(t, &lv_font_montserrat_14, DIM, "+");
         lv_obj_center(U.tPlus[k]);
     }
 
     /* EDIT: six tiles. */
     static const char* const kTiles[6] = {"NAME", "LENGTH", "COLOR", "PAD", "LAUNCH", "THEN"};
-    U.edit = box(U.root, 0, 0, 320, 150, 0, BG);
+    U.edit = box(U.root, 0, 0, g_areaW, bodyH, 0, BG);
+    const int32_t fH = 46 + g_areaDH / 3;
     for (int i = 0; i < 6; ++i) {
-        lv_obj_t* f = box(U.edit, 4 + (i % 2) * 158, 4 + (i / 2) * 50, 154, 46, 6, PANEL);
+        const int32_t fx = 4 + (i % 2) * 158;
+        lv_obj_t* f = box(U.edit, ax(fx), 4 + (i / 2) * (fH + 4), aw(fx, 154), fH, 6, PANEL);
         U.ef[i] = f;
         tap(f, ef_cb, i);
-        lv_obj_set_pos(label(f, &lv_font_montserrat_10, DIM, kTiles[i]), 9, 6);
+        lv_obj_set_pos(label(f, &lv_font_montserrat_10, DIM, kTiles[i]), CP_S(9), CP_S(6));
         U.efTurn[i] = label(f, &lv_font_montserrat_10, LIME, LV_SYMBOL_REFRESH);
-        lv_obj_align(U.efTurn[i], LV_ALIGN_TOP_RIGHT, -9, 6);
+        lv_obj_align(U.efTurn[i], LV_ALIGN_TOP_RIGHT, CP_S(-9), CP_S(6));
         U.efVal[i] = label(f, &lv_font_montserrat_16, TXT, "");
-        lv_obj_set_pos(U.efVal[i], 9, 21);
+        lv_obj_set_pos(U.efVal[i], CP_S(9), CP_S(21));
         if (i == 1) {
             U.efBadge = label(f, &lv_font_montserrat_10, AMB, "");
-            lv_obj_align(U.efBadge, LV_ALIGN_BOTTOM_RIGHT, -9, -6);
+            lv_obj_align(U.efBadge, LV_ALIGN_BOTTOM_RIGHT, CP_S(-9), CP_S(-6));
         }
         if (i == 2) {
             U.efSw = lv_obj_create(f);
             lv_obj_remove_style_all(U.efSw);
-            lv_obj_set_pos(U.efSw, 9, 22);
-            lv_obj_set_size(U.efSw, 120, 18);
+            lv_obj_set_pos(U.efSw, CP_S(9), CP_S(22));
+            lv_obj_set_size(U.efSw, CP_S(120), CP_S(18));
             lv_obj_remove_flag(U.efSw, LV_OBJ_FLAG_CLICKABLE);
             for (int c = 0; c < SongSeq::kColours; ++c) box(U.efSw, c * 18, 1, 14, 14, 3, kPal[c]);
         }
     }
 
     /* SONG: the strip, three rows, a scroll bar. */
-    U.song = box(U.root, 0, 0, 320, 150, 0, BG);
+    U.song = box(U.root, 0, 0, g_areaW, bodyH, 0, BG);
     U.strip = lv_obj_create(U.song);
     lv_obj_remove_style_all(U.strip);
-    lv_obj_set_pos(U.strip, 4, 4);
-    lv_obj_set_size(U.strip, 312, 26);
+    lv_obj_set_pos(U.strip, CP_S(4), CP_S(4));
+    lv_obj_set_size(U.strip, CP_S(g_areaW - 8), CP_S(26));
     lv_obj_add_event_cb(U.strip, strip_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
     tap(U.strip, strip_cb, 0);
-    for (int v = 0; v < kRows; ++v) {
-        lv_obj_t* r = box(U.song, 4, 38 + v * 38, 304, 36, 6, PANEL);
+    const int32_t rowW = g_areaW - 16;   // 304 on the export
+    for (int v = 0; v < song_rows(); ++v) {
+        lv_obj_t* r = box(U.song, 4, 38 + v * 38, rowW, 36, 6, PANEL);
         U.row[v] = r;
         tap(r, row_cb, v);
         lv_obj_set_style_clip_corner(r, true, 0);
         U.rPad[v] = box(r, 8, 4, 28, 28, 5, PANEL);
         lv_obj_center(label(U.rPad[v], &lv_font_montserrat_14, INK, ""));
         U.rName[v] = label(r, &lv_font_montserrat_16, TXT, "");
-        lv_obj_set_pos(U.rName[v], 46, 8);
-        lv_obj_set_width(U.rName[v], 100);
+        lv_obj_set_pos(U.rName[v], CP_S(46), CP_S(8));
+        lv_obj_set_width(U.rName[v], CP_S(100 + (rowW - 304) / 2));
         lv_label_set_long_mode(U.rName[v], LV_LABEL_LONG_DOT);
         U.rPlay[v] = label(r, &lv_font_montserrat_10, MINT, "");
-        lv_obj_set_pos(U.rPlay[v], 150, 12);
-        U.rRep[v] = box(r, 244, 4, 56, 28, 5, WELL);
+        lv_obj_set_pos(U.rPlay[v], CP_S(150 + (rowW - 304) / 2), CP_S(12));
+        U.rRep[v] = box(r, rowW - 60, 4, 56, 28, 5, WELL);
         lv_obj_center(label(U.rRep[v], &lv_font_montserrat_16, DIM, ""));
         tap(U.rRep[v], rep_cb, v);
         U.rProg[v] = box(r, 0, 34, 0, 2, 0, MINT);
     }
-    lv_obj_t* sb = box(U.song, 312, 38, 3, 112, 2, WELL);
+    lv_obj_t* sb = box(U.song, g_areaW - 8, 38, 3, song_rows() * 38 - 2, 2, WELL);
     U.sbThumb = box(sb, 0, 0, 3, 40, 2, DIM);
 
     U.keys = lv_obj_create(U.root);
     lv_obj_remove_style_all(U.keys);
-    lv_obj_set_pos(U.keys, 4, kKeysY);
-    lv_obj_set_size(U.keys, 312, kKeysH);
+    lv_obj_set_pos(U.keys, CP_S(4), CP_S(kKeysY + g_areaDH));
+    lv_obj_set_size(U.keys, CP_S(g_areaW - 8), CP_S(kKeysH));
     lv_obj_remove_flag(U.keys, LV_OBJ_FLAG_SCROLLABLE);
 
-    U.pop = box(U.root, 70, 50, 180, 50, 8, 0x0E0F11);
+    U.pop = box(U.root, (g_areaW - 180) / 2, 50 + g_areaDH / 2, 180, 50, 8, 0x0E0F11);
     ring(U.pop, 0x3A3F46, 1);
     U.popTitle = label(U.pop, &lv_font_montserrat_10, DIM, "");
-    lv_obj_set_pos(U.popTitle, 12, 7);
+    lv_obj_set_pos(U.popTitle, CP_S(12), CP_S(7));
     U.popText = label(U.pop, &lv_font_montserrat_16, TXT, "");
-    lv_obj_set_pos(U.popText, 12, 22);
+    lv_obj_set_pos(U.popText, CP_S(12), CP_S(22));
     show(U.pop, false);
 
-#ifdef ARR_USE_ENCODER
-    U.group = lv_group_create();
     U.knob = lv_CreateEditableButton(U.root);
     lv_obj_add_flag(U.knob, LV_OBJ_FLAG_FLOATING);
-    lv_obj_set_size(U.knob, 1, 1);
+    lv_obj_set_size(U.knob, CP_S(1), CP_S(1));
     lv_obj_set_style_bg_opa(U.knob, LV_OPA_TRANSP, 0);
     lv_obj_set_style_outline_width(U.knob, 0, LV_STATE_FOCUS_KEY);
     lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_CLICKED, nullptr);
-    lv_group_add_obj(U.group, U.knob);
-#endif
+    lv_obj_add_event_cb(U.knob, knob_focus_cb, LV_EVENT_FOCUSED, nullptr);
+    lv_obj_add_event_cb(U.knob, knob_focus_cb, LV_EVENT_DEFOCUSED, nullptr);
     U.timer = lv_timer_create(tick, kTickMs, nullptr);
     show(U.root, false);
 }
@@ -1095,9 +1169,7 @@ void set_play_hook(bool on) { crosspad::songTransport().setPlayHook(on ? play_ho
 bool back_slot(void*)
 {
     if (seqs_back()) return true;
-#ifdef ARR_USE_ENCODER
     if (U.group) lv_group_set_editing(U.group, false);
-#endif
     return false;
 }
 
@@ -1258,15 +1330,16 @@ void seqs_build_keys(lv_obj_t* parent)
     constexpr int32_t kToolW = 74, kToolPitch = 78, kToolH = 28;
     static const char* const kText[4] = {LV_SYMBOL_LEFT, "", LV_SYMBOL_RIGHT, "SEQS"};
     for (int i = 0; i < 4; ++i) {
-        lv_obj_t* b = make_button(parent, kToolW, kText[i], lane_key_cb, (void*)(intptr_t)i);
-        lv_obj_set_height(b, kToolH);
-        lv_obj_set_pos(b, 6 + i * kToolPitch, ARR_Y(204));
+        const int32_t x = 6 + i * kToolPitch;
+        lv_obj_t* b = make_button(parent, aw(x, kToolW), kText[i], lane_key_cb, (void*)(intptr_t)i);
+        lv_obj_set_height(b, CP_S(kToolH));
+        lv_obj_set_pos(b, CP_S(ax(x)), CP_S(ARR_Y(204) + g_areaDH));
         if (i == 3) lv_obj_set_style_text_color(lv_obj_get_child(b, 0), kAccent, 0);
         lv_obj_t* l = lv_obj_get_child(b, 0);
         if (i == 1) {
             lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
             lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(l, kToolW - 6);
+            lv_obj_set_width(l, CP_S(aw(6 + i * kToolPitch, kToolW) - 6));
             lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         }
         U.laneKey[i] = b;
@@ -1301,13 +1374,11 @@ void seqs_paint_keys()
     set_text_fmt(l, "%u · %s · %u", (unsigned)(s_seq + 1), name.c_str(), (unsigned)bars);
 }
 
-#ifdef ARR_USE_ENCODER
 void seqs_group_add(lv_group_t* g)
 {
     if (s_seq < 0 || s_toolMode) return;
     for (auto* k : U.laneKey) if (k) lv_group_add_obj(g, k);
 }
-#endif
 
 bool seqs_pads_active() { return s_padsOn; }
 
@@ -1318,10 +1389,8 @@ void seqs_destroy()
     set_back_slot(false);
     if (U.popTimer) lv_timer_delete(U.popTimer);
     if (U.timer) lv_timer_delete(U.timer);
-#ifdef ARR_USE_ENCODER
     take_encoder(false);
-    if (U.group) lv_group_delete(U.group);
-#endif
+    crosspad_gui::nav_group_close(U.group);
     U = Ui{};
     s_view = View::None;
     s_held = -1;

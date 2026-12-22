@@ -2,6 +2,8 @@
 // merging tracks and the EDIT menu.
 
 #include "arrange_internal.hpp"
+#include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 namespace arrange_ui {
 
@@ -52,8 +54,8 @@ void place_move_arrows()
     }
     if (!blk) return;
     lv_obj_update_layout(blk);
-    const int32_t x = lv_obj_get_x(blk), y = lv_obj_get_y(blk);
-    const int32_t w = lv_obj_get_width(blk), h = lv_obj_get_height(blk);
+    const int32_t x = cp_unscale(lv_obj_get_x(blk)), y = cp_unscale(lv_obj_get_y(blk));
+    const int32_t w = cp_unscale(lv_obj_get_width(blk)), h = cp_unscale(lv_obj_get_height(blk));
     constexpr int32_t kA = 16;
     uint32_t bar = 0;
     bool up = false, down = false;
@@ -76,12 +78,12 @@ void place_move_arrows()
         const bool lit = spots[d].bars == (s_moveAxis == MoveAxis::Bars);
         lv_obj_t* a = lv_button_create(s_timeline);
         lv_obj_remove_style_all(a);
-        lv_obj_set_size(a, kA, kA);
-        lv_obj_set_pos(a, std::max<int32_t>(0, spots[d].x), std::max<int32_t>(0, spots[d].y));
-        lv_obj_set_style_radius(a, kA / 2, 0);
+        lv_obj_set_size(a, CP_S(kA), CP_S(kA));
+        lv_obj_set_pos(a, CP_S(std::max<int32_t>(0, spots[d].x)), CP_S(std::max<int32_t>(0, spots[d].y)));
+        lv_obj_set_style_radius(a, CP_S(kA / 2), 0);
         lv_obj_set_style_bg_opa(a, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(a, lit ? kAccent : kPanel, 0);
-        lv_obj_set_style_border_width(a, 1, 0);
+        lv_obj_set_style_border_width(a, CP_S(1), 0);
         lv_obj_set_style_border_color(a, lit ? kInk : kDim, 0);
         lv_obj_add_event_cb(a, move_arrow_cb, LV_EVENT_CLICKED, (void*)(intptr_t)d);
         lv_obj_t* l = lv_label_create(a);
@@ -102,7 +104,7 @@ void paint_tools()
          * the accent while MOVE is turned; DUP and DEL carry their own. */
         lv_obj_set_style_text_color(t == 0 ? s_tools[t] : lv_obj_get_child(s_tools[t], 0),
                                     s_toolMode ? kText : kDim, 0);
-        lv_obj_set_style_border_width(s_tools[t], s_toolMode ? 1 : 0, 0);
+        lv_obj_set_style_border_width(s_tools[t], CP_S(s_toolMode ? 1 : 0), 0);
         lv_obj_set_style_border_color(s_tools[t], kAccent, 0);
     }
     seqs_paint_keys();
@@ -119,13 +121,11 @@ void enter_tools()
     }
     s_toolMode = true;
     paint_tools();
-#ifdef ARR_USE_ENCODER
-    if (s_toolGroup && indev_encoderTop) {
-        lv_group_set_editing(s_toolGroup, false);
-        lv_indev_set_group(indev_encoderTop, s_toolGroup);
-        lv_group_focus_obj(s_tools[0]);
+    if (!s_toolGroup) {
+        s_toolGroup = crosspad_gui::nav_group_open();
+        for (int t = 0; t < kBlockTools; ++t) lv_group_add_obj(s_toolGroup, s_tools[t]);
     }
-#endif
+    lv_group_focus_obj(s_tools[0]);
 }
 
 /// Back up to the blocks, on the one selected.
@@ -137,18 +137,13 @@ static void leave_tools()
     s_toolMode = false;
     set_move_axis(MoveAxis::None);
     paint_tools();
-#ifdef ARR_USE_ENCODER
-    if (s_toolGroup) lv_group_set_editing(s_toolGroup, false);
-    if (s_encGroup && indev_encoderTop) {
-        lv_indev_set_group(indev_encoderTop, s_encGroup);
-        for (int i = 0; i < s_blockCount; ++i) {
-            if (s_blocks[i].track == s_selTrack && s_blocks[i].index == s_selIndex) {
-                lv_group_focus_obj(s_blocks[i].obj);
-                break;
-            }
+    crosspad_gui::nav_group_close(s_toolGroup);
+    for (int i = 0; i < s_blockCount; ++i) {
+        if (s_blocks[i].track == s_selTrack && s_blocks[i].index == s_selIndex) {
+            lv_group_focus_obj(s_blocks[i].obj);
+            break;
         }
     }
-#endif
 }
 
 static void scroll_to_selected()
@@ -258,9 +253,7 @@ void move_cb(lv_event_t* e)
             return;
         }
         enter_tools();
-#ifdef ARR_USE_ENCODER
         if (s_toolGroup && s_toolMode) lv_group_set_editing(s_toolGroup, true);
-#endif
         if (s_moveAxis == MoveAxis::None) set_move_axis(MoveAxis::Bars);
         return;
     }
@@ -321,9 +314,9 @@ void block_drag_cb(lv_event_t* e)
         select(s_blocks[k].track, s_blocks[k].index);
         s_drag = {};
         s_drag.obj = o;
-        lv_indev_get_point(in, &s_drag.start);
-        s_drag.x0 = lv_obj_get_x(o);
-        s_drag.y0 = lv_obj_get_y(o);
+        s_drag.start = cp_touch_in(nullptr);
+        s_drag.x0 = cp_unscale(lv_obj_get_x(o));
+        s_drag.y0 = cp_unscale(lv_obj_get_y(o));
         s_drag.track0 = s_drag.land = s_blocks[k].track;
         {
             std::lock_guard<std::recursive_mutex> l(se->songMutex());
@@ -341,15 +334,14 @@ void block_drag_cb(lv_event_t* e)
         lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLL_CHAIN);
         lv_obj_add_flag(o, LV_OBJ_FLAG_PRESS_LOCK);    // still its press when the finger runs ahead of it
         lv_obj_set_style_outline_color(o, kHead, 0);
-        lv_obj_set_style_outline_width(o, 2, 0);
+        lv_obj_set_style_outline_width(o, CP_S(2), 0);
         lv_obj_set_style_bg_opa(o, LV_OPA_70, 0);
         lv_obj_move_foreground(o);
         return;
     }
     if (!s_drag.obj || o != s_drag.obj || !in) return;
     if (code == LV_EVENT_PRESSING) {
-        lv_point_t p;
-        lv_indev_get_point(in, &p);
+        const lv_point_t p = cp_touch_in(nullptr);
         const int32_t pitch = kLaneH + kLaneGap;
         const int32_t dx = p.x - s_drag.start.x, dy = p.y - s_drag.start.y;
         int db = (int)((dx + (dx >= 0 ? s_pxPerBar / 2 : -s_pxPerBar / 2)) / std::max<int32_t>(1, s_pxPerBar));
@@ -367,7 +359,7 @@ void block_drag_cb(lv_event_t* e)
         if (db == s_drag.dBars && land == s_drag.land) return;
         s_drag.dBars = db;
         s_drag.land = land;
-        lv_obj_set_pos(o, s_drag.x0 + db * s_pxPerBar, s_drag.y0 + (land - s_drag.track0) * pitch);
+        lv_obj_set_pos(o, CP_S(s_drag.x0 + db * s_pxPerBar), CP_S(s_drag.y0 + (land - s_drag.track0) * pitch));
         return;
     }
     if (code != LV_EVENT_RELEASED && code != LV_EVENT_PRESS_LOST) return;
@@ -545,8 +537,8 @@ void follow_cb(lv_event_t*)
     if (!s_follow || !se || !s_timeline) return;
     const double at = se->playing() ? se->positionBars() : (double)crosspad::songTransport().startBar();
     const int32_t x = bar_x(at);
-    const int32_t view = lv_obj_get_content_width(s_timeline);
-    lv_obj_scroll_to_x(s_timeline, x > view / 3 ? x - view / 3 : 0, LV_ANIM_ON);
+    const int32_t view = cp_unscale(lv_obj_get_content_width(s_timeline));
+    lv_obj_scroll_to_x(s_timeline, CP_S(x > view / 3 ? x - view / 3 : 0), LV_ANIM_ON);
 }
 
 /// The sequencer along with the song, from the next Play on: started with
@@ -587,15 +579,15 @@ static void zoom(int dir)
 {
     const int z = std::max(0, std::min(kZoomLevels - 1, s_zoom + dir));
     if (z == s_zoom || !s_timeline) return;
-    const int32_t view = lv_obj_get_content_width(s_timeline);
-    const int32_t mid = lv_obj_get_scroll_x(s_timeline) + view / 2;
+    const int32_t view = cp_unscale(lv_obj_get_content_width(s_timeline));
+    const int32_t mid = cp_unscale(lv_obj_get_scroll_x(s_timeline)) + view / 2;
     const int32_t oldPx = s_pxPerBar;
     s_zoom = z;
     s_pxPerBar = kZoomPx[z];
     rebuild_timeline();
     lv_obj_update_layout(s_timeline);
     const int32_t x = mid * s_pxPerBar / oldPx - view / 2;
-    lv_obj_scroll_to_x(s_timeline, x > 0 ? x : 0, LV_ANIM_OFF);
+    lv_obj_scroll_to_x(s_timeline, CP_S(x > 0 ? x : 0), LV_ANIM_OFF);
 }
 
 /* One key where the export puts it, instead of the two it has no room for:
@@ -657,9 +649,9 @@ void region_cb(lv_event_t* e)
     region_changed();
     /* The end being moved stays on screen. */
     const int32_t x = bar_x(at);
-    const int32_t view = lv_obj_get_content_width(s_timeline);
-    const int32_t left = lv_obj_get_scroll_x(s_timeline);
-    if (x < left + 10 || x > left + view - 10) lv_obj_scroll_to_x(s_timeline, x > view / 2 ? x - view / 2 : 0, LV_ANIM_OFF);
+    const int32_t view = cp_unscale(lv_obj_get_content_width(s_timeline));
+    const int32_t left = cp_unscale(lv_obj_get_scroll_x(s_timeline));
+    if (x < left + 10 || x > left + view - 10) lv_obj_scroll_to_x(s_timeline, CP_S(x > view / 2 ? x - view / 2 : 0), LV_ANIM_OFF);
 }
 
 /// Into turning the region, from where it is -- or, with none yet, four
@@ -683,18 +675,17 @@ void enter_region_edit()
     s_regionEdit = RegionEdit::Start;
     region_changed();
     sync_transport();
-#ifdef ARR_USE_ENCODER
-    if (s_regionGroup && indev_encoderTop) {
-        /* Not armed while the handle is focused: lv_group_focus_obj() first
-         * drops edit mode, and the FOCUSED that sends would read as the knob
-         * leaving a region already being turned. */
-        s_regionArmed = false;
-        lv_indev_set_group(indev_encoderTop, s_regionGroup);
-        lv_group_focus_obj(s_regionHandle);
-        lv_group_set_editing(s_regionGroup, true);
-        s_regionArmed = true;
+    /* Not armed while the handle is focused: lv_group_focus_obj() first
+     * drops edit mode, and the FOCUSED that sends would read as the knob
+     * leaving a region already being turned. */
+    s_regionArmed = false;
+    if (!s_regionGroup) {
+        s_regionGroup = crosspad_gui::nav_group_open();
+        lv_group_add_obj(s_regionGroup, s_regionHandle);
     }
-#endif
+    lv_group_focus_obj(s_regionHandle);
+    lv_group_set_editing(s_regionGroup, true);
+    s_regionArmed = true;
 }
 
 static void leave_region_edit()
@@ -702,10 +693,7 @@ static void leave_region_edit()
     if (s_regionEdit == RegionEdit::None) return;
     s_regionEdit = RegionEdit::None;
     s_regionArmed = false;
-#ifdef ARR_USE_ENCODER
-    if (s_regionGroup) lv_group_set_editing(s_regionGroup, false);
-    if (s_encGroup && indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_encGroup);
-#endif
+    crosspad_gui::nav_group_close(s_regionGroup);
     rebuild_timeline();
     update_info();
     /* The status line still says "turn ... click for done": it says the result. */
@@ -958,10 +946,10 @@ static void merge_tracks_cb(lv_event_t*)
         else                  std::snprintf(buf, sizeof(buf), "Merge tracks, the whole song");
         where = buf;
     }
-    int shown = kShownTracks;   // the tracks in use, and the empty ones up to four
+    int shown = shown_tracks();   // the tracks in use, and the empty ones up to four
     {
         std::lock_guard<std::recursive_mutex> l(se->songMutex());
-        shown = std::max(se->song().usedTracks(), kShownTracks);
+        shown = std::max(se->song().usedTracks(), shown_tracks());
     }
     close_overlay();
     overlay_list(where.c_str());
@@ -970,24 +958,21 @@ static void merge_tracks_cb(lv_event_t*)
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_column(row, 6, 0);
-    lv_obj_set_style_pad_row(row, 4, 0);
+    lv_obj_set_style_pad_column(row, CP_S(6), 0);
+    lv_obj_set_style_pad_row(row, CP_S(4), 0);
     for (int t = 0; t < shown; ++t) {
         lv_obj_t* b = lv_button_create(row);
-        lv_obj_set_size(b, LV_PCT(22), 32);
+        lv_obj_set_size(b, LV_PCT(22), CP_S(32));
         lv_obj_set_flex_grow(b, 1);
-        lv_obj_set_style_radius(b, 6, 0);
+        lv_obj_set_style_radius(b, CP_S(6), 0);
         lv_obj_set_style_shadow_width(b, 0, 0);
-        lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-        lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+        crosspad_gui::nav_focus_ring(b, kHead);
         lv_obj_add_event_cb(b, merge_toggle_cb, LV_EVENT_CLICKED, (void*)(intptr_t)t);
         lv_obj_t* l = lv_label_create(b);
         lv_obj_set_style_text_font(l, &lv_font_montserrat_18, 0);
         set_text_fmt(l, "%d", t + 1);
         lv_obj_center(l);
-#ifdef ARR_USE_ENCODER
         if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, b);
-#endif
         s_mergeToggles[t] = b;
     }
     paint_merge_toggles();
