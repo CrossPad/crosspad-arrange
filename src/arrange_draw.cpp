@@ -379,7 +379,9 @@ static void rebuild_group()
     for (uint32_t k = 0; k < lv_group_get_obj_count(s_encGroup); ++k) {
         if (lv_group_get_obj_by_index(s_encGroup, k) == focused) { alive = true; break; }
     }
-    if (alive) {
+    /* With the tools up the block is what is picked, not what LVGL went on to
+     * when the old block object was deleted. */
+    if (alive && !s_toolMode) {
         lv_group_focus_obj(focused);
     } else {
         for (int i = 0; i < s_blockCount; ++i) {

@@ -927,6 +927,29 @@ void encoder_click()
     }
 }
 
+/// Held, the encoder goes to the keys with the slot or the row still picked:
+/// turned there it would have walked past it.
+void knob_let_go(void*)
+{
+    if (!U.group || lv_group_get_focused(U.group) != U.knob || lv_group_get_editing(U.group)) return;
+    lv_indev_wait_release(crosspad_gui::nav_encoder());   // or letting go would click the key
+    lv_group_focus_next(U.group);
+}
+
+bool s_turning = false;   // the knob object was being turned when it last got FOCUSED
+
+/// The knob object is only ever turned: come to, it is turned at once; its
+/// turning ended while it kept the focus, it was held.
+void knob_focus_cb(lv_event_t* e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_DEFOCUSED) { s_turning = false; return; }
+    if (!U.group) return;
+    if (lv_group_get_editing(U.group)) { s_turning = true; return; }
+    if (!s_turning) { lv_group_set_editing(U.group, true); return; }
+    s_turning = false;
+    lv_async_call(knob_let_go, nullptr);
+}
+
 void knob_cb(lv_event_t* e)
 {
     const lv_event_code_t code = lv_event_get_code(e);
@@ -971,11 +994,6 @@ void tick(lv_timer_t*)
     else if (s_view == View::Grid && s_st.playing && used(s_st.slot) && U.tProg[s_st.slot])
         lv_obj_set_width(U.tProg[s_st.slot], CP_S((int32_t)(tile_w() * s_st.frac)));
     else if (s_view == View::Song) render_song(false);
-    /* A long press drops edit mode, and the walk comes back without it; the
-     * knob is only ever turned. */
-    if (U.group && crosspad_gui::nav_group() == U.group && lv_group_get_focused(U.group) == U.knob &&
-        !lv_group_get_editing(U.group))
-        lv_group_set_editing(U.group, true);
     paint_leds();
 }
 
@@ -1091,6 +1109,8 @@ void build()
     lv_obj_set_style_outline_width(U.knob, 0, LV_STATE_FOCUS_KEY);
     lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(U.knob, knob_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(U.knob, knob_focus_cb, LV_EVENT_FOCUSED, nullptr);
+    lv_obj_add_event_cb(U.knob, knob_focus_cb, LV_EVENT_DEFOCUSED, nullptr);
     U.timer = lv_timer_create(tick, kTickMs, nullptr);
     show(U.root, false);
 }
