@@ -174,6 +174,7 @@ void tick_cb(lv_timer_t*)
         else                           fill_elements();
     }
     elements_tick(se);
+    if (crosspad_gui::app_feed::following()) place_tick(se);
     if (s_opening) {
         const auto st = se->openState();
         if (st == crosspad::SongOpState::Busy) return;

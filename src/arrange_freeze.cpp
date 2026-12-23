@@ -358,6 +358,8 @@ static bool finger_down()
 /// or a mix is being made.
 static void freeze_gate_check(crosspad::ISongEngine* se, const crosspad::FreezeState* st, bool bouncing)
 {
+    /* A computer's copy of a CrossPad freezes nothing: the renders come with the card. */
+    if (crosspad_gui::app_feed::following()) return;
     if (s_gateOn || !s_visible || s_overlay || bouncing || s_exportWav || take_running(se) || finger_down())
         return;
     uint32_t need = 0;
@@ -410,7 +412,7 @@ static void auto_freeze(crosspad::ISongEngine* se)
     for (int t = 0; t < kTracks; ++t)
         if (!s_freezeRetry[t].due(now)) skip |= 1u << t;
     /* Never under a render: the kit it renders through would change. */
-    const bool canFreeze = s_visible && !bouncing && !se->playing() && s_freezeRunning < 0;
+    const bool canFreeze = !crosspad_gui::app_feed::following() && s_visible && !bouncing && !se->playing() && s_freezeRunning < 0;
     if (!bouncing && s_freezeRunning < 0) live_kit(se, st, skip, canFreeze, now);
     /* A mixdown asked for: every seq track that is heard frozen -- the armed
      * one too, which auto-freeze leaves live -- then the mix is written. */

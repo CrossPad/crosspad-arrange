@@ -286,9 +286,17 @@ void select(int track, int index)
 /// makes it one (seqBlocksExplicit, as a cut does) and opens MOVE / DUP / DEL
 /// on it -- on the next turn of the loop, since that rebuilds the timeline
 /// and the lane being clicked with it.
+/* A focus put on a block from outside, by what keeps a computer's copy of a
+ * CrossPad in step, picks nothing: what is picked comes with place(). */
+static bool focus_from_outside(lv_event_t* e)
+{
+    return lv_event_get_code(e) == LV_EVENT_FOCUSED && !lv_indev_active() && crosspad_gui::app_feed::following();
+}
+
 static void seq_lane_cb(lv_event_t* e)
 {
     const int track = (int)(intptr_t)lv_event_get_user_data(e);
+    if (focus_from_outside(e)) return;
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) {
         select(track, -1);
         return;
@@ -318,7 +326,7 @@ static lv_point_t s_blockPressAt{};
 static void block_cb(lv_event_t* e)
 {
     const int k = (int)(intptr_t)lv_event_get_user_data(e);
-    if (k < 0 || k >= s_blockCount) return;
+    if (k < 0 || k >= s_blockCount || focus_from_outside(e)) return;
     lv_indev_t* in = lv_indev_active();
     if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
         s_blockPressAt = cp_touch_in(nullptr);
@@ -344,7 +352,7 @@ void enc_focus_cb(lv_group_t* g)
      * focus the code restores (rebuild_group) leaves it where it was. */
     lv_indev_t* in = lv_indev_active();
     if (in && lv_indev_get_type(in) == LV_INDEV_TYPE_ENCODER) s_encOffBlock = !onBlock;
-    else if (in || onBlock) s_encOffBlock = false;
+    else if (in || (onBlock && !crosspad_gui::app_feed::following())) s_encOffBlock = false;
     seqs_paint_keys();
 }
 

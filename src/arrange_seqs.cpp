@@ -9,6 +9,7 @@
 // callbacks run on the pad task: they only queue the press, and the screen's
 // timer acts on it.
 #include "arrange_internal.hpp"
+#include "crosspad-gui/theme/crosspad_theme.h"
 #include "crosspad-gui/platform/psram_placement.h"
 #include "crosspad-gui/design/cp_scale.h"
 
@@ -387,10 +388,19 @@ void name_done(bool ok, const char* text, void* user)
     render();
 }
 
+lv_obj_t* s_naming = nullptr;   // NAME's prompt while it is up, the gui's own full screen
+
+/// Its field: the prompt's second child is the row that begins with it.
+lv_obj_t* naming_field() { return s_naming ? lv_obj_get_child(lv_obj_get_child(s_naming, 1), 0) : nullptr; }
+
 void type_name()
 {
     crosspad_gui::ui_text_prompt("NAME", M.seqs[s_sel].name.c_str(), 0, SongSeq::kNameMax, name_done,
                                  (void*)(intptr_t)s_sel);
+    s_naming = lv_obj_get_child(crosspad_gui::getOverlayParent(), -1);
+    lv_obj_add_event_cb(s_naming, [](lv_event_t* e) {
+        if (lv_event_get_target_obj(e) == s_naming) s_naming = nullptr;
+    }, LV_EVENT_DELETE, nullptr);
 }
 
 /// EDIT's tile @p i turned by @p d.
@@ -1381,6 +1391,43 @@ void seqs_group_add(lv_group_t* g)
 }
 
 bool seqs_pads_active() { return s_padsOn; }
+
+SeqsAt seqs_at()
+{
+    SeqsAt at;
+    at.view = (int)s_view;
+    at.sel = s_sel;
+    at.ef = s_ef;
+    at.rsel = s_rsel;
+    at.rtop = s_rtop;
+    at.naming = s_naming != nullptr;
+    at.field = naming_field();
+    if (at.field) at.typed = lv_textarea_get_text(at.field);
+    return at;
+}
+
+void seqs_go(const SeqsAt& at)
+{
+    if (s_naming && (!at.naming || at.sel != s_sel)) lv_obj_delete(s_naming);   // answered as cancelled
+    if (at.view == 0) seqs_hide();
+    else if ((int)s_view != at.view) seqs_show(at.view);
+    else load_model();
+    s_sel = at.sel;          // after the model: it moves an empty cursor
+    s_ef = at.ef;
+    s_rsel = at.rsel;
+    s_rtop = at.rtop;
+    render();
+    if (at.naming && !s_naming && used(s_sel)) type_name();
+    if (lv_obj_t* f = naming_field(); f && at.typed != lv_textarea_get_text(f))
+        lv_textarea_set_text(f, at.typed.c_str());
+}
+
+void seqs_reload()
+{
+    if (s_view == View::None) return;
+    load_model();
+    render();
+}
 
 void seqs_destroy()
 {

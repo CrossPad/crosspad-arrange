@@ -460,6 +460,7 @@ static void new_track_sheet()
     if (used >= kTracks) { note("All tracks are in use."); return; }
 
     sheet_open();
+    s_win = Win::NewTrack;
     char title[32];
     std::snprintf(title, sizeof(title), "New track  %d / %d", used + 1, kTracks);
     sheet_text(s_overlay, 8, ARR_Y(36), title, &lv_font_montserrat_16, kText);
@@ -495,6 +496,7 @@ static void seq_source_sheet()
         pitchRoute = song.freeSeqRoute(crosspad::SeqSource::Pitch);
     }
     sheet_open();
+    s_win = Win::SeqSource;
     char title[48];
     std::snprintf(title, sizeof(title), "Kit track %d  -  plays with", used + 1);
     sheet_text(s_overlay, 8, ARR_Y(36), title, &lv_font_montserrat_16, kText);
@@ -624,6 +626,7 @@ void bounce_sheet()
     confirm_sheet(title, "The notes become one audio clip on this track.",
                   "Its seq slot is free again for a new idea.", kAccent,
                   kKitT, kInk, "BOUNCE", bounce_go_cb);
+    s_win = Win::Bounce;
 }
 
 static void delete_track_go_cb(lv_event_t*)
@@ -652,9 +655,30 @@ void delete_track_sheet()
     confirm_sheet(title, "Its clips leave the song; the files stay in clips/.",
                   "The tracks under it move up.", kDim,
                   kMute, kInk, "DELETE", delete_track_go_cb);
+    s_win = Win::DeleteTrack;
 }
 
 void add_track_cb(lv_event_t*) { new_track_sheet(); }
+
+static void rename_track_sheet();
+static void stretch_sheet();
+static void colour_sheet();
+
+void track_window_open(Win w)
+{
+    switch (w) {
+    case Win::NewTrack:    new_track_sheet(); break;
+    case Win::SeqSource:   seq_source_sheet(); break;
+    case Win::Bounce:      bounce_sheet(); break;
+    case Win::DeleteTrack: delete_track_sheet(); break;
+    case Win::TrackMenu:   track_menu(); break;
+    case Win::TrackName:   rename_track_sheet(); break;
+    case Win::Stretch:     stretch_sheet(); break;
+    case Win::Input:       input_sheet(s_selTrack); break;
+    case Win::Colour:      colour_sheet(); break;
+    default: break;
+    }
+}
 
 static void track_name_done_cb(lv_event_t* e)
 {
@@ -689,6 +713,7 @@ static void rename_track_sheet()
     char title[32];
     std::snprintf(title, sizeof(title), "Track %d  -  name", s_selTrack + 1);
     overlay_list(title);
+    s_win = Win::TrackName;
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
     s_trackNameArea = lv_textarea_create(s_overlay);
     lv_textarea_set_one_line(s_trackNameArea, true);
@@ -760,6 +785,7 @@ static void stretch_sheet()
     char title[40];
     std::snprintf(title, sizeof(title), "Track %d  -  time stretch", s_selTrack + 1);
     overlay_list(title);
+    s_win = Win::Stretch;
     static const struct { crosspad::StretchMode mode; const char* text; } kRows[] = {
         {crosspad::StretchMode::Off,       "Off  -  plays as recorded"},
         {crosspad::StretchMode::KeepPitch, "Stretch  -  keeps its pitch"},
@@ -842,9 +868,13 @@ void input_sheet(int track)
     char title[40];
     std::snprintf(title, sizeof(title), "Track %d  -  records from", track + 1);
     overlay_list(title);
+    s_win = Win::Input;
+    s_inputsOff = 0;
     for (const auto& i : kTrackInputs) {
         char text[64];
-        const bool now = !st || st->inputAvailable(i.in);
+        const uint32_t bit = 1u << (&i - kTrackInputs);
+        const bool now = s_shownInputsOff >= 0 ? !((uint32_t)s_shownInputsOff & bit) : !st || st->inputAvailable(i.in);
+        if (!now) s_inputsOff |= bit;
         std::snprintf(text, sizeof(text), "%s %s%s", i.in == cur ? LV_SYMBOL_OK : "    ", i.name,
                       now ? "" : "  -  USB audio is off");
         overlay_item(text, input_pick_cb, (void*)(intptr_t)i.in);
@@ -878,6 +908,7 @@ static void colour_sheet()
     char title[32];
     std::snprintf(title, sizeof(title), "Track %d  -  colour", s_selTrack + 1);
     overlay_keys(title);
+    s_win = Win::Colour;
     auto pick = [](lv_event_t* e) {
         const uint8_t c = (uint8_t)(intptr_t)lv_event_get_user_data(e);
         close_overlay();
@@ -1033,6 +1064,7 @@ void track_menu()
         std::snprintf(title, sizeof(title), "Track %d  -  %s", s_selTrack + 1, track_badge(t));
     }
     overlay_keys(title);
+    s_win = Win::TrackMenu;
     if (kitTrack) {
         char item[64];
         std::snprintf(item, sizeof(item), LV_SYMBOL_DRIVE " %s", kit.empty() ? "Kit ..." : kit.c_str());

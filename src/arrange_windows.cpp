@@ -17,6 +17,7 @@ void close_overlay()
     s_pending = Pending::None;
     s_loading = nullptr;
     s_songsEntry = false;
+    s_win = Win::None;
     elements_overlay_closed();
     if (!s_overlay) return;
     crosspad_gui::nav_group_close(s_overlayGroup);
@@ -240,8 +241,6 @@ void cancel_cb(lv_event_t*) { close_overlay(); }
 
 // ── the open song's settings: tempo and name ───────────────────────────────
 
-static int32_t   s_editBpm = 120;          // the tempo being dialled, applied on the click that ends it
-
 void show_tempo()
 {
     if (!s_tempoItem) return;
@@ -300,6 +299,7 @@ void rename_failed()
 {
     if (s_overlay) return;
     song_window("Rename", song_edit_cb);
+    s_win = Win::RenameFailed;
     list_note("That name is taken, or not one a folder can have.", &lv_font_montserrat_14, kText);
     emphasise_row(list_row(LV_SYMBOL_OK "  OK", nullptr, song_edit_cb), kAccent);
 }
@@ -323,6 +323,7 @@ static void rename_cb(lv_event_t*)
     const std::string name = open_song_name();
     close_overlay();
     song_window("Rename", song_edit_cb);
+    s_win = Win::Rename;
     lv_obj_remove_flag(s_songList, LV_OBJ_FLAG_SCROLLABLE);
     s_nameArea = lv_textarea_create(s_songList);
     lv_textarea_set_one_line(s_nameArea, true);
@@ -366,6 +367,7 @@ static void delete_cb(lv_event_t*)
     const std::string title = "Delete \"" + open_song_name() + "\"?";
     close_overlay();
     song_window("Delete song", song_edit_cb);
+    s_win = Win::DeleteSong;
     list_note(title.c_str(), &lv_font_montserrat_14, kText);
     list_note("The song and every clip in it go from the card; this cannot be undone. "
               "The first song left opens instead, or a new one.");
@@ -444,6 +446,7 @@ static void song_edit_cb(lv_event_t*)
     }
     close_overlay();
     song_window(name.c_str(), cancel_cb);
+    s_win = Win::SongSettings;
     list_note(summary.c_str());
     /* Turned like MOVE: click, turn, click. */
     s_tempoItem = list_row("Tempo", "", nullptr, nullptr, lv_CreateEditableButton(s_songList));
@@ -515,8 +518,12 @@ void request_list(Pending what, const char* title)
     if (what == Pending::Projects) {
         song_window(title, songs_back_cb, LV_SYMBOL_PLUS " NEW", new_song_cb);
         s_loading = list_note(wait, &lv_font_montserrat_14);
+        s_win = Win::Songs;
+        s_projFrom = 0;
     } else {
         overlay_list(title);
+        s_win = what == Pending::Clips ? Win::Clips : Win::Elements;
+        s_pickFrom = 0;
         s_loading = lv_label_create(s_overlay);
         lv_obj_set_style_text_color(s_loading, kDim, 0);
         lv_label_set_text(s_loading, wait);
@@ -533,12 +540,11 @@ void request_list(Pending what, const char* title)
 /// so the list scrolls on to the last song (and back to the first) as one.
 static constexpr size_t kSongRows = 24;
 static constexpr size_t kSongStep = 12;
-static size_t s_projFrom = 0;       // the first song in the window
 static bool   s_projBuilding = false;   // rows coming and going: their focus and scroll are not the player's
 static constexpr size_t kNoSong = (size_t)-1;
 static size_t s_lastSong = kNoSong;     // the song row the focus was last on
 
-static size_t window_to() { return std::min(s_projects.size(), s_projFrom + kSongRows); }
+static size_t window_to() { return std::min(s_projects.size(), (size_t)s_projFrom + kSongRows); }
 static size_t last_from() { return s_projects.size() > kSongRows ? s_projects.size() - kSongRows : 0; }
 
 /// The row of song @p i, or null when it is not in the window.
@@ -590,8 +596,8 @@ static void slide_projects(bool down, bool focusNext)
     const size_t to = window_to();
     if (down ? to >= s_projects.size() : s_projFrom == 0) return;
     const size_t anchor = down ? to - 1 : s_projFrom;
-    const size_t from = down ? std::min(s_projFrom + kSongStep, last_from())
-                             : (s_projFrom > kSongStep ? s_projFrom - kSongStep : 0);
+    const size_t from = down ? std::min((size_t)s_projFrom + kSongStep, last_from())
+                             : (s_projFrom > kSongStep ? s_projFrom - kSongStep : (size_t)0);
     move_window(from, anchor, focusNext ? (down ? anchor + 1 : anchor - 1) : kNoSong);
 }
 
@@ -633,7 +639,7 @@ static lv_obj_t* edge_row(const char* text, bool down)
 /// row, null when it is not in the window.
 static lv_obj_t* fill_project_rows(size_t from)
 {
-    s_projFrom = from;
+    s_projFrom = (uint32_t)from;
     const std::string current = open_song_name();
     lv_obj_t* open = nullptr;
     if (from > 0) edge_row(LV_SYMBOL_UP "  ...", false);
@@ -679,6 +685,48 @@ void fill_projects()
         if (s_overlayGroup) lv_group_focus_obj(focus);
     }
     s_projBuilding = false;
+}
+
+/// The songs window as a CrossPad has it: from song @p from on.
+void songs_scroll_to(uint32_t from)
+{
+    if (!s_projList || from == s_projFrom || from > last_from()) return;
+    s_projBuilding = true;
+    lv_obj_clean(s_songList);
+    fill_project_rows(from);
+    s_projBuilding = false;
+}
+
+/// The list read again without this side having asked (a computer's copy of a
+/// CrossPad that made or renamed a song), or another song open.
+void songs_refresh()
+{
+    static std::string open;
+    const std::string now = open_song_name();
+    if (!s_projList || s_songList != s_projList || s_pending != Pending::None) { open = now; return; }
+    std::vector<std::string> list = engine()->projects();
+    if (list == s_projects && now == open) return;
+    open = now;
+    s_projects = std::move(list);
+    s_projBuilding = true;
+    lv_obj_clean(s_songList);
+    fill_project_rows(std::min<size_t>(s_projFrom, last_from()));
+    s_projBuilding = false;
+}
+
+void window_open(Win w)
+{
+    switch (w) {
+    case Win::Songs:        songs_show(); s_songsEntry = s_overlay != nullptr; break;
+    case Win::SongSettings: song_edit_cb(nullptr); break;
+    case Win::Rename:       rename_cb(nullptr); break;
+    case Win::RenameFailed: rename_failed(); break;
+    case Win::DeleteSong:   delete_cb(nullptr); break;
+    case Win::Clips:        add_cb(nullptr); break;
+    case Win::Length:       length_cb(nullptr); break;
+    case Win::Mix:          mix_cb(nullptr); break;
+    default: break;
+    }
 }
 
 void project_cb(lv_event_t*)
@@ -790,6 +838,7 @@ void length_cb(lv_event_t*)
 {
     if (!engine() || s_overlay) return;
     overlay_list("Song length");
+    s_win = Win::Length;
     s_lenLabel = lv_label_create(s_overlay);
     lv_obj_set_style_text_font(s_lenLabel, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_lenLabel, kAccent, 0);
