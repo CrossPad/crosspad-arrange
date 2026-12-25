@@ -480,6 +480,8 @@ void element_delete_cb(lv_event_t*)
     note("Deleting ...");
 }
 
+void delete_window(const std::string& head);
+
 /// A long press on an element of the picker: asked once more, "Keep it" first.
 void library_hold_cb(lv_event_t* e)
 {
@@ -487,8 +489,14 @@ void library_hold_cb(lv_event_t* e)
     close_overlay();
     if (i >= s_library.size()) return;
     s_deleteRef = s_library[i].ref;
-    const std::string head = std::string("Delete ") + element_title(s_deleteRef) + "?";
+    s_deleteAt = (uint32_t)i;
+    delete_window(std::string("Delete ") + element_title(s_deleteRef) + "?");
+}
+
+void delete_window(const std::string& head)
+{
     overlay_keys(head.c_str());
+    s_win = Win::ElementDelete;
     overlay_note("It goes from the card with its bakes. One that a song or another element plays is refused, and the refusal names them.");
     lv_obj_t* keep = overlay_key("Keep it", cancel_cb);
     lv_obj_t* del = overlay_key(LV_SYMBOL_TRASH " Delete", element_delete_cb);
@@ -865,6 +873,7 @@ bool player_away()
 static void auto_rebake(crosspad::ISongEngine* se)
 {
     auto& nav = crosspad::elementNav();
+    if (crosspad_gui::app_feed::following()) return;   // a computer's copy bakes nothing by itself
     if (!s_visible || s_overlay || nav.busy() || se->playing() || !s_autoRebake.empty()) return;
     if (lv_display_get_inactive_time(nullptr) < kAutoRebakeMs) return;
     const int64_t quietUs = crosspad::getClock().getTimeUs() - s_lastPadUs.load();
@@ -1088,6 +1097,7 @@ static void picker_page_cb(lv_event_t* e)
     const size_t from = (size_t)(intptr_t)lv_event_get_user_data(e);
     close_overlay();
     overlay_list("Element from library");
+    s_win = Win::Elements;
     render_picker(from);
 }
 
@@ -1110,6 +1120,7 @@ static void render_picker(size_t from)
                 s_pickSongs.push_back(song);
             }
     if (from >= rows.size()) from = 0;
+    s_pickFrom = (uint32_t)from;
     const size_t to = std::min(rows.size(), from + (size_t)kLibraryRows);
 
     if (from > 0) overlay_item(LV_SYMBOL_UP " Back...", picker_page_cb,
@@ -1167,6 +1178,23 @@ void fill_library_songs()
 {
     s_songsBusy = false;
     render_picker(0);
+}
+
+void picker_show(uint32_t from)
+{
+    close_overlay();
+    overlay_list("Element from library");
+    s_win = Win::Elements;
+    render_picker(from);
+}
+
+void elements_window_open(Win w)
+{
+    if (w == Win::Elements) { element_library_cb(nullptr); return; }
+    if (s_deleteAt >= s_library.size()) return;
+    s_deleteRef = s_library[s_deleteAt].ref;
+    const std::string head = std::string("Delete ") + element_title(s_deleteRef) + "?";
+    delete_window(head);
 }
 
 void element_region_cb(lv_event_t*)

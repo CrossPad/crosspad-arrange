@@ -459,6 +459,7 @@ void mix_cb(lv_event_t*)
         }
     }
     overlay_list("Mix");
+    s_win = Win::Mix;
     lv_obj_set_style_pad_row(s_overlay, CP_S(4), 0);
     lv_obj_t* head = make_row(s_overlay, 24);
     lv_obj_t* title = lv_obj_get_child(s_overlay, 0);

@@ -953,6 +953,7 @@ static void merge_tracks_cb(lv_event_t*)
     }
     close_overlay();
     overlay_list(where.c_str());
+    s_win = Win::Merge;
     /* Four to a line, as many lines as it takes. */
     lv_obj_t* row = lv_obj_create(s_overlay);
     lv_obj_remove_style_all(row);
@@ -1027,6 +1028,10 @@ void edit_hold_cb(lv_event_t*)
     else                       note("Nothing to undo.");
 }
 
+/* What a CrossPad's EDIT window shows of the history and the clipboard, which
+ * a computer's copy of it has not; -1 is this side's own. */
+static int s_shownUndo = -1, s_shownRedo = -1, s_shownPaste = -1;
+
 void edit_cb(lv_event_t*)
 {
     auto* se = engine();
@@ -1051,10 +1056,14 @@ void edit_cb(lv_event_t*)
         stale = block && cs[(size_t)s_selIndex].isElement()
                 && se->elementClipState((uint8_t)s_selTrack, (size_t)s_selIndex) == crosspad::ElementClipState::Stale;
     }
+    s_editUndo = s_shownUndo >= 0 ? (uint32_t)s_shownUndo : se->undoSteps();
+    s_editRedo = s_shownRedo >= 0 ? (uint32_t)s_shownRedo : se->redoSteps();
+    s_editPaste = s_shownPaste >= 0 ? (uint32_t)s_shownPaste : paste ? s_clipboardBars : 0;
     char title[64];
     if (region) std::snprintf(title, sizeof(title), "Edit   (loop region: bars %u - %u)", (unsigned)(a + 1), (unsigned)b);
     else        std::snprintf(title, sizeof(title), "Edit   (no loop region)");
     overlay_list(title);
+    s_win = Win::Edit;
     /* The tools a player reaches for most come first: the cut, then the loop
      * region, so the encoder lands on them without scrolling. */
     if (tracked) {
@@ -1067,12 +1076,12 @@ void edit_cb(lv_event_t*)
     if (block) overlay_item("Loop region = the selected block", region_block_cb, nullptr);
     if (region) overlay_item(LV_SYMBOL_TRASH " Clear the loop region", region_clear_cb, nullptr);
     /* What was just done, back or again, before anything new. */
-    if (const uint32_t n = se->undoSteps()) {
+    if (const uint32_t n = s_editUndo) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), LV_SYMBOL_LEFT " Undo   (%u)   or hold EDIT", (unsigned)n);
         overlay_item(buf, [](lv_event_t*) { undo_redo(true); }, nullptr);
     }
-    if (const uint32_t n = se->redoSteps()) {
+    if (const uint32_t n = s_editRedo) {
         char buf[32];
         std::snprintf(buf, sizeof(buf), LV_SYMBOL_RIGHT " Redo   (%u)", (unsigned)n);
         overlay_item(buf, [](lv_event_t*) { undo_redo(false); }, nullptr);
@@ -1093,8 +1102,8 @@ void edit_cb(lv_event_t*)
         overlay_item(LV_SYMBOL_COPY " Copy the region", region_copy_cb, nullptr);
         overlay_item(LV_SYMBOL_LIST " Make element from region", element_region_cb, nullptr);
         char buf[64];
-        if (paste) {
-            std::snprintf(buf, sizeof(buf), LV_SYMBOL_PASTE " Paste %u bars at the region", (unsigned)s_clipboardBars);
+        if (s_editPaste) {
+            std::snprintf(buf, sizeof(buf), LV_SYMBOL_PASTE " Paste %u bars at the region", (unsigned)s_editPaste);
             overlay_item(buf, region_paste_cb, nullptr);
         }
         overlay_item(LV_SYMBOL_PLUS " Duplicate the region  x2", region_dup_cb, nullptr);
@@ -1108,6 +1117,49 @@ void edit_cb(lv_event_t*)
     overlay_item(LV_SYMBOL_SHUFFLE " Merge all tracks into one", merge_all_cb, nullptr);
     overlay_item("Song length ...", [](lv_event_t* e) { close_overlay(); length_cb(e); }, nullptr);
     overlay_item(LV_SYMBOL_CLOSE " Cancel", cancel_cb, nullptr);
+}
+
+void edit_window_open(Win w, int undo, int redo, int paste)
+{
+    if (w == Win::Merge) { merge_tracks_cb(nullptr); return; }
+    s_shownUndo = undo;
+    s_shownRedo = redo;
+    s_shownPaste = paste;
+    edit_cb(nullptr);
+    s_shownUndo = s_shownRedo = s_shownPaste = -1;
+}
+
+/// MOVE, DUP and DEL on the picked block, and MOVE's axis, as a CrossPad has them.
+void tools_show(bool tools, MoveAxis axis)
+{
+    if (!tools) { leave_tools(); return; }
+    if (!s_toolMode) enter_tools();
+    if (!s_toolMode || axis == s_moveAxis) return;
+    set_move_axis(axis);
+    place_move_arrows();
+}
+
+/// The region's end being turned, without what making one writes.
+void region_show(RegionEdit r)
+{
+    if (r == s_regionEdit) return;
+    const bool was = s_regionEdit != RegionEdit::None;
+    s_regionEdit = r;
+    if (r == RegionEdit::None) {
+        s_regionArmed = false;
+        crosspad_gui::nav_group_close(s_regionGroup);
+    }
+    rebuild_timeline();
+    update_info();
+    if (r == RegionEdit::None || was) return;
+    s_regionArmed = false;
+    if (!s_regionGroup) {
+        s_regionGroup = crosspad_gui::nav_group_open();
+        lv_group_add_obj(s_regionGroup, s_regionHandle);
+    }
+    lv_group_focus_obj(s_regionHandle);
+    lv_group_set_editing(s_regionGroup, true);
+    s_regionArmed = true;
 }
 
 } // namespace arrange_ui

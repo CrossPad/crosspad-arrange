@@ -37,6 +37,8 @@
 #include "crosspad-gui/components/app_orchestrator.h"
 #include "crosspad-gui/components/mode_overlay.h"
 #include "crosspad-gui/components/status_bar.h"
+#include "crosspad-gui/twin/app_feed.h"
+#include "crosspad-gui/twin/place.h"
 #include "crosspad-gui/widgets/gui_helpers.h"
 
 #include "lvgl.h"
@@ -232,6 +234,23 @@ enum class MoveAxis : uint8_t { None, Bars, Tracks };
  * (R). A hidden editable handle in a group of its own takes the turns. */
 enum class RegionEdit : uint8_t { None, Start, End };
 
+/// Which window is in s_overlay, as place() names it; None for one the engine's
+/// state puts up by itself (a freeze, an element's question, a report).
+enum class Win : uint8_t {
+    None, Songs, SongSettings, Rename, RenameFailed, DeleteSong, Clips, Elements, ElementDelete, Length, Mix,
+    NewTrack, SeqSource, Bounce, DeleteTrack, TrackMenu, TrackName, Stretch, Input, Colour, Edit, Merge,
+    Last = Merge
+};
+
+/* The sequences' screens, as place() carries them (arrange_seqs.cpp). */
+struct SeqsAt {
+    int view = 0;                 ///< 0 the lanes, 1 SEQS, 2 EDIT, 3 the SONG planner
+    int sel = -1, ef = 1, rsel = 0, rtop = 0;
+    bool naming = false;          ///< NAME's prompt is up
+    std::string typed;
+    lv_obj_t* field = nullptr;    ///< NAME's text field
+};
+
 // State, defined in ArrangeApp.cpp.
 extern lv_obj_t* s_root;
 extern lv_obj_t* s_timeline;
@@ -337,6 +356,17 @@ extern uint32_t  s_mergeMask;
 extern lv_obj_t* s_mergeToggles[kTracks];
 extern lv_obj_t* s_nameArea;
 extern int s_afterPick;
+extern Win s_win;
+extern lv_obj_t* s_trackNameArea;
+/* What a window was built with, where the song does not say it. */
+extern uint32_t s_projFrom;    ///< the songs list's first row
+extern uint32_t s_pickFrom;    ///< the element picker's first row
+extern uint32_t s_deleteAt;    ///< the element asked about
+extern int32_t  s_editBpm;     ///< the tempo being dialled
+extern uint32_t s_editUndo, s_editRedo, s_editPaste;   ///< EDIT's counts, and the bars Paste offers (0 no key)
+extern uint32_t s_inputsOff;   ///< the input sheet's inputs that cannot be had, a bit each of kTrackInputs
+/// ... and what a CrossPad's says, for the sheet about to be built; -1 is this side's own.
+extern int      s_shownInputsOff;
 
 // Functions called from more than one file.
 void set_text_fmt(lv_obj_t* label, const char* fmt, ...);
@@ -453,6 +483,24 @@ bool player_away();
 void sound_keeper_cb(lv_timer_t*);
 void sound_keeper_start();
 void request_list(Pending what, const char* title);
+
+// Where the screen is, for a computer that shows this CrossPad (arrange_place.cpp).
+void place(crosspad_gui::Place& p);
+/// A computer's copy: what a state from the CrossPad changed under a window is drawn again.
+void place_tick(crosspad::ISongEngine* se);
+/* One each for the area whose builders are its own. */
+void window_open(Win w);                       ///< arrange_windows.cpp
+void track_window_open(Win w);                 ///< arrange_tracks.cpp
+void edit_window_open(Win w, int undo, int redo, int paste);
+void elements_window_open(Win w);
+void songs_scroll_to(uint32_t from);
+void songs_refresh();
+void picker_show(uint32_t from);
+void tools_show(bool tools, MoveAxis axis);
+void region_show(RegionEdit r);
+SeqsAt seqs_at();
+void seqs_go(const SeqsAt& at);
+void seqs_reload();
 
 // Sequences (arrange_seqs.cpp): the song's parts on the pads -- SEQS, EDIT, the
 // SONG planner -- and the keys under a sequence opened in the lanes.

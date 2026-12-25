@@ -326,6 +326,12 @@ lv_obj_t* s_zoomBtn = nullptr;   ///< the export puts zoom in the context row
  * reads the same playhead. */
 lv_obj_t* s_projBtn = nullptr;
 lv_obj_t* s_overlay = nullptr;
+Win       s_win = Win::None;
+uint32_t  s_projFrom = 0, s_pickFrom = 0, s_deleteAt = 0;
+int32_t   s_editBpm = 120;          // the tempo being dialled, applied on the click that ends it
+uint32_t  s_editUndo = 0, s_editRedo = 0, s_editPaste = 0;
+uint32_t  s_inputsOff = 0;
+int       s_shownInputsOff = -1;
 CROSSPAD_GUI_PSRAM_BSS Block s_blocks[kMaxBlocks];   // view bookkeeping: internal RAM is the WiFi radio's
 int       s_blockCount = 0;
 static lv_timer_t* s_timer = nullptr;
@@ -911,6 +917,7 @@ lv_obj_t* Arrange_create(lv_obj_t* parent, App* app)
     }
     s_resumeSeqs = false;
     s_app = app;
+    crosspad_gui::Place::set(arrange_ui::place);
 
     if (app) {
         app->setOnBack(back_handler);
@@ -977,6 +984,8 @@ void arrange_ui::leave_app()
 
 void Arrange_destroy(lv_obj_t* root)
 {
+    crosspad_gui::Place::clear(arrange_ui::place);
+    s_win = Win::None;
     s_resumeLanes = !seqs_shown() && s_seq >= 0;
     s_resumeSeqs = seqs_shown() && !s_songsEntry && !s_leaving;
     s_leaving = false;

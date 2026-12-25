@@ -26,6 +26,7 @@ GPL-3.0-or-later — see [LICENSE](LICENSE).
 
 ## Changelog
 
+- **0.46.0**: `CrossPad --follow` on the computer shows this app where the CrossPad has it, also when it is opened late
 - **0.45.1**: its view state lives in PSRAM, leaving internal RAM to WiFi
 - **0.45.0**: sharp at any window size on the PC simulator (`--hires`)
 - **0.44.0**: Sequences: sixteen song parts on the pads, plus a song planner
