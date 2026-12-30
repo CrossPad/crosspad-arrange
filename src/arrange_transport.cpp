@@ -182,7 +182,7 @@ void tick_cb(lv_timer_t*)
         rebuild_timeline();
         if (seqs_shown()) seqs_show(1);     // picked from the songs: its sequences
         if (st == crosspad::SongOpState::Failed) {
-            note( "That song could not be read; it is left untouched on the card.");
+            note("Not opened: that song cannot be read, or this one cannot be saved. Is the card in?");
         }
     }
     show_processing(se);
