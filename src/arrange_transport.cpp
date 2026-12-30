@@ -152,10 +152,28 @@ static void show_processing(crosspad::ISongEngine* se)
     }
 }
 
+/// Said once each time the card stops taking what the player does, and when it
+/// takes it again.
+static void save_tick(crosspad::ISongEngine* se)
+{
+    using State = crosspad::SongSaveState;
+    static uint32_t song = 0;                  // the one it was said of
+    const State now = se->saveState();
+    if (now == State::Waiting || now == s_saveSaid) return;
+    s_saveSaid = now;
+    const bool same = song == se->openGeneration();
+    song = se->openGeneration();
+    if (now == State::Failing) note("Not saved: the card does not take this song's changes. Trying again.");
+    else if (now == State::OtherSong) note("Not saved: the card has another song of this name. Put this song's card back, or open that one from the songs.");
+    else if (now == State::ScenesNotRead) note("This song's scenes cannot be read: what you change in them is not kept.");
+    else if (same) note("Saved: this song's changes are on the card now.");
+}
+
 void tick_cb(lv_timer_t*)
 {
     auto* se = engine();
     if (!se) return;
+    save_tick(se);
     /* The songs asked for while the card was busy: asked again until it reads them. */
     if (s_songsEntry && s_loading && s_pending == Pending::None && !elements_list_pending()) {
         s_pendingGen = se->listGeneration();

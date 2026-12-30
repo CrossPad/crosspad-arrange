@@ -366,6 +366,7 @@ uint32_t  s_pendingGen = 0;
 lv_obj_t* s_loading = nullptr;
 /* A project asked for and not open yet: the timeline waits for it. */
 bool      s_opening = false;
+crosspad::SongSaveState s_saveSaid = crosspad::SongSaveState::Saved;
 bool      s_exportWav = false;
 uint32_t  s_exportAskedMs = 0;
 bool      s_editing = false;
@@ -1021,6 +1022,7 @@ void Arrange_destroy(lv_obj_t* root)
     s_loading = nullptr;
     s_pending = Pending::None;
     s_opening = false;
+    s_saveSaid = crosspad::SongSaveState::Saved;    // said again to who comes back
     s_lenLabel = nullptr;
     s_tempoItem = nullptr;
     mix_forget();

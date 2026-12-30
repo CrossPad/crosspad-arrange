@@ -323,6 +323,7 @@ extern uint32_t s_peaksGen;
 extern Pending   s_pending;
 extern uint32_t  s_pendingGen;
 extern lv_obj_t* s_loading;
+extern crosspad::SongSaveState s_saveSaid;   ///< what save_tick() told last
 extern bool      s_opening;
 extern bool      s_editing;
 /// A mixdown asked for: its seq tracks are frozen first (auto_freeze()), then it is written.

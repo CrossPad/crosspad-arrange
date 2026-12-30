@@ -492,8 +492,14 @@ static void pick_project(int i)
 
 static void project_pick_cb(lv_event_t* e) { pick_project((int)(intptr_t)lv_event_get_user_data(e)); }
 
-/// The open song picked again: its sequences, as they are.
-static void project_enter_cb(lv_event_t*) { close_overlay(); }
+/// The open song picked again: its sequences, as they are. When the card holds
+/// another song under the name, that one is what the list shows: it opens.
+static void project_enter_cb(lv_event_t* e)
+{
+    auto* se = engine();
+    if (se && se->saveState() == crosspad::SongSaveState::OtherSong) project_pick_cb(e);
+    else close_overlay();
+}
 
 static void songs_back_cb(lv_event_t*) { leave_app(); }
 
