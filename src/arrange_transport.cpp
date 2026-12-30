@@ -163,10 +163,13 @@ static void save_tick(crosspad::ISongEngine* se)
     s_saveSaid = now;
     const bool same = song == se->openGeneration();
     song = se->openGeneration();
-    if (now == State::Failing) note("Not saved: the card does not take this song's changes. Trying again.");
+    note(nullptr);                             // the same text again is news here
+    if (now == State::Failing) note("Not saved: the card does not take the changes. Trying again.");
     else if (now == State::OtherSong) note("Not saved: the card has another song of this name. Put this song's card back, or open that one from the songs.");
-    else if (now == State::ScenesNotRead) note("This song's scenes cannot be read: what you change in them is not kept.");
-    else if (same) note("Saved: this song's changes are on the card now.");
+    else if (now == State::ScenesNotRead) note("This song's scenes cannot be read yet: what you play now may not be kept.");
+    else if (now == State::ScenesWait) note("Another song's scenes wait for their card. Until it is back they are in memory only.");
+    else if (now == State::LastScenesUp) note("The last song's scenes are still up, and you play into them: the card does not take them.");
+    else if (same) note("Saved: the changes are on the card now.");
 }
 
 void tick_cb(lv_timer_t*)
