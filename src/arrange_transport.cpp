@@ -168,7 +168,7 @@ static void save_tick(crosspad::ISongEngine* se)
     else if (now == State::OtherSong) note("Not saved: the card has another song of this name. Put this song's card back, or open that one from the songs.");
     else if (now == State::ScenesNotRead) note("This song's scenes cannot be read yet: what you play now may not be kept.");
     else if (now == State::ScenesWait) note("Another song's scenes wait for their card. Until it is back they are in memory only.");
-    else if (now == State::LastScenesUp) note("The last song's scenes are still up, and you play into them: the card does not take them.");
+    else if (now == State::LastScenesUp) note("The last song's scenes are still up and you play into them. Put that song's card back with room on it. Switching off loses them.");
     else if (same) note("Saved: the changes are on the card now.");
 }
 
