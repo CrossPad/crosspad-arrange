@@ -192,6 +192,44 @@ void show(lv_obj_t* o, bool on)
     else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* LVGL redraws an object for every style or text set on it, the same value or
+ * not. render() says what everything looks like at every change of the
+ * engine's state, so it goes through these, which leave alone what already
+ * looks so: a launch then redraws the tiles it changed, not all sixteen. */
+template <typename Same>
+void set_prop(lv_obj_t* o, lv_style_prop_t prop, lv_style_value_t v, lv_style_selector_t sel, Same same)
+{
+    lv_style_value_t now;
+    if (lv_obj_get_local_style_prop(o, prop, &now, sel) == LV_STYLE_RES_FOUND && same(now)) return;
+    lv_obj_set_local_style_prop(o, prop, v, sel);
+}
+
+void set_colour(lv_obj_t* o, lv_color_t c, lv_style_prop_t prop, lv_style_selector_t sel = 0)
+{
+    lv_style_value_t v;
+    v.color = c;
+    set_prop(o, prop, v, sel, [c](const lv_style_value_t& now) { return lv_color_eq(now.color, c); });
+}
+
+void set_num(lv_obj_t* o, int32_t n, lv_style_prop_t prop)
+{
+    lv_style_value_t v;
+    v.num = n;
+    set_prop(o, prop, v, 0, [n](const lv_style_value_t& now) { return now.num == n; });
+}
+
+void set_font(lv_obj_t* o, const lv_font_t* f)
+{
+    lv_style_value_t v;
+    v.ptr = f;
+    set_prop(o, LV_STYLE_TEXT_FONT, v, 0, [f](const lv_style_value_t& now) { return now.ptr == f; });
+}
+
+void set_text(lv_obj_t* l, const char* t)
+{
+    if (std::strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
+}
+
 lv_obj_t* box(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint32_t bg)
 {
     lv_obj_t* o = lv_obj_create(p);
@@ -223,8 +261,8 @@ void tap(lv_obj_t* o, lv_event_cb_t cb, intptr_t ud)
 
 void ring(lv_obj_t* o, uint32_t c, int w)
 {
-    lv_obj_set_style_border_width(o, CP_S(w), 0);
-    lv_obj_set_style_border_color(o, C(c), 0);
+    set_num(o, CP_S(w), LV_STYLE_BORDER_WIDTH);
+    set_colour(o, C(c), LV_STYLE_BORDER_COLOR);
 }
 
 bool s_turning = false;   // the encoder turns the view's cursor (the knob object has the focus)
@@ -233,8 +271,8 @@ bool s_shownTurning = false;
 /// The frame of the slot, field or row picked: the focus, or what the keys act on while the encoder is on them.
 void cursor_ring(lv_obj_t* o)
 {
-    lv_obj_set_style_border_width(o, CP_S(2), 0);
-    lv_obj_set_style_border_color(o, s_turning ? lv_color_white() : crosspad_gui::kNavPicked, 0);
+    set_num(o, CP_S(2), LV_STYLE_BORDER_WIDTH);
+    set_colour(o, s_turning ? lv_color_white() : crosspad_gui::kNavPicked, LV_STYLE_BORDER_COLOR);
 }
 
 void bars_text(char* b, size_t n, uint32_t bars) { std::snprintf(b, n, bars == 1 ? "%u bar" : "%u bars", (unsigned)bars); }
@@ -247,8 +285,8 @@ void render_song(bool keys);
 void popup(const char* title, const char* text)
 {
     if (!U.pop) return;
-    lv_label_set_text(U.popTitle, title);
-    lv_label_set_text(U.popText, text);
+    set_text(U.popTitle, title);
+    set_text(U.popText, text);
     show(U.pop, true);
     lv_obj_move_foreground(U.pop);
     if (U.popTimer) lv_timer_reset(U.popTimer);
@@ -280,20 +318,19 @@ void soft_keys(const char* const* text, const uint32_t* fg, int n, int primary)
             lv_obj_t* b = box(U.keys, i * (w + 4), 0, w, kKeysH, 6, PANEL);
             tap(b, key_cb, i);
             crosspad_gui::nav_focus_ring(b);
-            label(b, &lv_font_montserrat_14, TXT, "");
+            lv_obj_center(label(b, &lv_font_montserrat_14, TXT, ""));
         }
         fill_group();
     }
     for (int i = 0; i < n; ++i) {
         lv_obj_t* b = lv_obj_get_child(U.keys, i);
         lv_obj_t* l = lv_obj_get_child(b, 0);
-        lv_obj_set_style_bg_color(b, C(i == primary ? LIME : PANEL), 0);
-        lv_obj_set_style_bg_color(b, C(i == primary ? 0xB2E63F : PRESS), LV_STATE_PRESSED);
+        set_colour(b, C(i == primary ? LIME : PANEL), LV_STYLE_BG_COLOR);
+        set_colour(b, C(i == primary ? 0xB2E63F : PRESS), LV_STYLE_BG_COLOR, LV_STATE_PRESSED);
         const bool small = n > 3 && std::strlen(text[i]) > 7;
-        lv_obj_set_style_text_font(l, small ? &lv_font_montserrat_10 : &lv_font_montserrat_14, 0);
-        lv_obj_set_style_text_color(l, C(i == primary ? INK : (fg ? fg[i] : TXT)), 0);
-        lv_label_set_text(l, text[i]);
-        lv_obj_center(l);
+        set_font(l, small ? &lv_font_montserrat_10 : &lv_font_montserrat_14);
+        set_colour(l, C(i == primary ? INK : (fg ? fg[i] : TXT)), LV_STYLE_TEXT_COLOR);
+        set_text(l, text[i]);
     }
 }
 
@@ -692,33 +729,33 @@ void render_grid()
         show(U.tNext[k], u && nx);
         show(U.tProg[k], u && pl);
         if (!u) {
-            lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
+            set_num(t, LV_OPA_TRANSP, LV_STYLE_BG_OPA);
             if (sel) cursor_ring(t);
             else     ring(t, EMPTY, 1);
             set_text_fmt(U.tNum[k], "%d", k + 1);
-            lv_obj_set_style_text_color(U.tNum[k], C(DIM), 0);
+            set_colour(U.tNum[k], C(DIM), LV_STYLE_TEXT_COLOR);
             for (auto* d : U.tDot[k]) show(d, false);
             continue;
         }
         const uint32_t c = colour_of(k), ink = pl ? INK : DIM;
-        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(t, C(pl ? c : blend(c, BG, 0.22f)), 0);
+        set_num(t, LV_OPA_COVER, LV_STYLE_BG_OPA);
+        set_colour(t, C(pl ? c : blend(c, BG, 0.22f)), LV_STYLE_BG_COLOR);
         if (sel) cursor_ring(t);
         else     ring(t, AMB, nx ? 2 : 0);
         if (pl) set_text_fmt(U.tNum[k], LV_SYMBOL_PLAY " %d", k + 1);
         else    set_text_fmt(U.tNum[k], M.hidden[k] ? "%d  +%d" : "%d", k + 1, M.hidden[k]);
-        lv_obj_set_style_text_color(U.tNum[k], C(ink), 0);
+        set_colour(U.tNum[k], C(ink), LV_STYLE_TEXT_COLOR);
         char b[32];
         bars_text(b, sizeof b, q.bars);
-        lv_label_set_text(U.tBars[k], b);
-        lv_obj_set_style_text_color(U.tBars[k], C(ink), 0);
-        lv_label_set_text(U.tName[k], q.name.c_str());
-        lv_obj_set_style_text_color(U.tName[k], C(pl ? INK : TXT), 0);
+        set_text(U.tBars[k], b);
+        set_colour(U.tBars[k], C(ink), LV_STYLE_TEXT_COLOR);
+        set_text(U.tName[k], q.name.c_str());
+        set_colour(U.tName[k], C(pl ? INK : TXT), LV_STYLE_TEXT_COLOR);
         int dots = 0;
         for (int t2 = 0; t2 < kTracks; ++t2) dots += (M.mask[k] >> t2) & 1;
         for (int d = 0; d < 6; ++d) {
             show(U.tDot[k][d], d < dots);
-            lv_obj_set_style_bg_color(U.tDot[k][d], C(pl ? INK : c), 0);
+            set_colour(U.tDot[k][d], C(pl ? INK : c), LV_STYLE_BG_COLOR);
         }
         if (pl) lv_obj_set_width(U.tProg[k], CP_S((int32_t)(tile_w() * s_st.frac)));
     }
@@ -737,21 +774,21 @@ void render_edit()
     char v[24];
     for (int i = 0; i < 6; ++i) {
         const bool on = i == s_ef;
-        lv_obj_set_style_bg_color(U.ef[i], C(on ? PRESS : PANEL), 0);
+        set_colour(U.ef[i], C(on ? PRESS : PANEL), LV_STYLE_BG_COLOR);
         if (on) cursor_ring(U.ef[i]);
         else    ring(U.ef[i], 0, 0);
         show(U.efTurn[i], on);
         show(U.efVal[i], i != 2);
-        lv_obj_set_style_text_color(U.efVal[i], C(TXT), 0);
+        set_colour(U.efVal[i], C(TXT), LV_STYLE_TEXT_COLOR);
         switch (i) {
             case 0:
-                lv_label_set_text(U.efVal[0], q.name.c_str());
-                lv_obj_set_style_text_color(U.efVal[0], C(colour_of(s_sel)), 0);
+                set_text(U.efVal[0], q.name.c_str());
+                set_colour(U.efVal[0], C(colour_of(s_sel)), LV_STYLE_TEXT_COLOR);
                 break;
-            case 1: bars_text(v, sizeof v, q.bars); lv_label_set_text(U.efVal[1], v); break;
+            case 1: bars_text(v, sizeof v, q.bars); set_text(U.efVal[1], v); break;
             case 3: set_text_fmt(U.efVal[3], "%d", s_sel + 1); break;
-            case 4: lv_label_set_text(U.efVal[4], kLaunchName[(int)q.launch % 4]); break;
-            case 5: lv_label_set_text(U.efVal[5], kThenName[(int)q.then % 3]); break;
+            case 4: set_text(U.efVal[4], kLaunchName[(int)q.launch % 4]); break;
+            case 5: set_text(U.efVal[5], kThenName[(int)q.then % 3]); break;
             default: break;
         }
     }
@@ -841,13 +878,13 @@ void render_song(bool keys = true)
         if (i >= n) {
             show(r, i == n);
             if (i == n) {
-                lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
-                lv_obj_set_style_border_side(r, LV_BORDER_SIDE_FULL, 0);
+                set_num(r, LV_OPA_TRANSP, LV_STYLE_BG_OPA);
+                set_num(r, LV_BORDER_SIDE_FULL, LV_STYLE_BORDER_SIDE);
                 ring(r, EMPTY, 1);
                 for (auto* o : {U.rPad[v], U.rRep[v], U.rPlay[v], U.rProg[v]}) show(o, false);
-                lv_label_set_text(U.rName[v], "+ press a pad");
-                lv_obj_set_style_text_color(U.rName[v], C(DIM), 0);
-                lv_obj_set_style_text_font(U.rName[v], &lv_font_montserrat_14, 0);
+                set_text(U.rName[v], "+ press a pad");
+                set_colour(U.rName[v], C(DIM), LV_STYLE_TEXT_COLOR);
+                set_font(U.rName[v], &lv_font_montserrat_14);
             }
             continue;
         }
@@ -855,27 +892,27 @@ void render_song(bool keys = true)
         const SongEntry& en = M.order[i];
         const int k = en.seq % kSlots;
         const bool sel = i == s_rsel, pl = songPlays && i == s_st.entry;
-        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(r, C(sel ? PRESS : PANEL), 0);
-        lv_obj_set_style_border_side(r, pl && !sel ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_FULL, 0);
+        set_num(r, LV_OPA_COVER, LV_STYLE_BG_OPA);
+        set_colour(r, C(sel ? PRESS : PANEL), LV_STYLE_BG_COLOR);
+        set_num(r, pl && !sel ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_FULL, LV_STYLE_BORDER_SIDE);
         if (pl && !sel) ring(r, MINT, 3);
         else if (sel) cursor_ring(r);
         else ring(r, 0, 0);
         show(U.rPad[v], true);
         show(U.rRep[v], true);
-        lv_obj_set_style_bg_color(U.rPad[v], C(used(k) ? colour_of(k) : EMPTY), 0);
+        set_colour(U.rPad[v], C(used(k) ? colour_of(k) : EMPTY), LV_STYLE_BG_COLOR);
         set_text_fmt(lv_obj_get_child(U.rPad[v], 0), "%d", k + 1);
-        lv_label_set_text(U.rName[v], M.seqs[k].name.c_str());
-        lv_obj_set_style_text_color(U.rName[v], C(used(k) ? TXT : DIM), 0);
-        lv_obj_set_style_text_font(U.rName[v], &lv_font_montserrat_16, 0);
+        set_text(U.rName[v], M.seqs[k].name.c_str());
+        set_colour(U.rName[v], C(used(k) ? TXT : DIM), LV_STYLE_TEXT_COLOR);
+        set_font(U.rName[v], &lv_font_montserrat_16);
         show(U.rPlay[v], pl);
         if (pl) set_text_fmt(U.rPlay[v], LV_SYMBOL_PLAY " %d / %d", s_st.pass + 1, en.repeat);
         show(U.rProg[v], pl);
         if (pl) lv_obj_set_width(U.rProg[v], CP_S((int32_t)((g_areaW - 16) * ((float)s_st.pass + s_st.frac) / std::max<int>(en.repeat, 1))));
-        lv_obj_set_style_bg_color(U.rRep[v], C(en.repeat > 1 ? LIME : WELL), 0);
+        set_colour(U.rRep[v], C(en.repeat > 1 ? LIME : WELL), LV_STYLE_BG_COLOR);
         lv_obj_t* rl = lv_obj_get_child(U.rRep[v], 0);
         set_text_fmt(rl, "x%d", en.repeat);
-        lv_obj_set_style_text_color(rl, C(en.repeat > 1 ? INK : DIM), 0);
+        set_colour(rl, C(en.repeat > 1 ? INK : DIM), LV_STYLE_TEXT_COLOR);
     }
     const int rows = song_rows(), shown = std::max(n, rows);
     const int32_t sbH = rows * 38 - 2;   // 112 on the export
