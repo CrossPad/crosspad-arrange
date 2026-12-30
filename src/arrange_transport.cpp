@@ -218,7 +218,7 @@ void tick_cb(lv_timer_t*)
             const bool ok = se->editState() == crosspad::SongOpState::Ready;
             rebuild_timeline();
             update_info();
-            if (!ok) note( "Not merged: no card, nothing audible on those tracks, or the card is full.");
+            if (!ok) note( "Not merged: no card or a full one, nothing audible on those tracks, or a clip that cannot be read.");
         }
     }
     if (s_editing && s_editKind == EditKind::ExportWav && se->editState() == crosspad::SongOpState::Busy) {
