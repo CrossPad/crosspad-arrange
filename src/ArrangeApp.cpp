@@ -102,7 +102,7 @@ void set_text_fmt(lv_obj_t* label, const char* fmt, ...)
     va_start(ap, fmt);
     std::vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    lv_label_set_text(label, buf);
+    if (std::strcmp(lv_label_get_text(label), buf) != 0) lv_label_set_text(label, buf);   // the same text redraws too
 }
 
 lv_color_t track_color(const crosspad::SongTrack& t)
