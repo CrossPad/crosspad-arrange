@@ -10,9 +10,8 @@
 #include "crosspad-gui/design/cp_scale.h"
 #include "crosspad-gui/components/nav_group.h"
 
-#include "crosspad/event/IEventBus.hpp"
+#include "crosspad/pad/PadManager.hpp"
 
-#include <atomic>
 #include <map>
 
 namespace arrange_ui {
@@ -90,10 +89,11 @@ constexpr uint32_t kAutoRebakeMs = 3000;
 std::string s_autoRebake;                                   ///< the element the running rebake is for
 std::map<std::string, crosspad::RetryBackoff> s_rebakeRetry;
 
-/// The last pad a finger played, in the clock's microseconds (from the bus), and
-/// what idleBaking() was last told: the call is made on a change only.
-std::atomic<int64_t>         s_lastPadUs{0};
-crosspad::SubscriptionHandle s_padSub = nullptr;
+/// The last press a player made (PadManager::lastPlayerPress()), when it was
+/// seen in the clock's microseconds -- 0: not watched since the screen came --
+/// and what idleBaking() was last told: the call is made on a change only.
+uint32_t                     s_lastPress = 0;
+int64_t                      s_lastPadUs = 0;
 bool                         s_idleSent = false;
 constexpr int64_t            kUsPerMs = 1000;
 
@@ -836,22 +836,22 @@ static void watch_bakes(crosspad::ISongEngine* se)
 
 /// The player is away -- the song stopped, no element job running and no pad
 /// played for kIdleBakeMs (core's, the one its own docs name) -- so the engine
-/// may bake the other songs' blocks of an element changed since. The press
-/// time comes off the bus: PadManager keeps none.
-static void watch_pads()
+/// may bake the other songs' blocks of an element changed since. The presses
+/// come from PadManager: under a kit's pad logic none is posted on the bus.
+static int64_t pads_quiet_us()
 {
-    if (s_padSub) return;
-    s_lastPadUs.store(crosspad::getClock().getTimeUs());
-    s_padSub = crosspad::getEventBus().subscribe(crosspad::EventType::PadPressed,
-        [](const void*, crosspad::EventType, void*) {
-            s_lastPadUs.store(crosspad::getClock().getTimeUs());
-        });
+    const int64_t now = crosspad::getClock().getTimeUs();
+    const uint32_t press = crosspad::getPadManager().lastPlayerPress();
+    if (!s_lastPadUs || press != s_lastPress) {
+        s_lastPress = press;
+        s_lastPadUs = now;
+    }
+    return now - s_lastPadUs;
 }
 
 static void idle_tick(crosspad::ISongEngine* se)
 {
-    watch_pads();
-    const int64_t quietUs = crosspad::getClock().getTimeUs() - s_lastPadUs.load();
+    const int64_t quietUs = pads_quiet_us();
     const bool away = !se->playing() && !crosspad::elementNav().busy()
                       && quietUs >= (int64_t)crosspad::kIdleBakeMs * kUsPerMs;
     if (away != s_idleSent) {
@@ -862,8 +862,7 @@ static void idle_tick(crosspad::ISongEngine* se)
 
 bool player_away()
 {
-    watch_pads();
-    const int64_t quietUs = crosspad::getClock().getTimeUs() - s_lastPadUs.load();
+    const int64_t quietUs = pads_quiet_us();
     return quietUs >= (int64_t)crosspad::kIdleBakeMs * kUsPerMs &&
            lv_display_get_inactive_time(nullptr) >= crosspad::kIdleBakeMs;
 }
@@ -876,7 +875,7 @@ static void auto_rebake(crosspad::ISongEngine* se)
     if (crosspad_gui::app_feed::following()) return;   // a computer's copy bakes nothing by itself
     if (!s_visible || s_overlay || nav.busy() || se->playing() || !s_autoRebake.empty()) return;
     if (lv_display_get_inactive_time(nullptr) < kAutoRebakeMs) return;
-    const int64_t quietUs = crosspad::getClock().getTimeUs() - s_lastPadUs.load();
+    const int64_t quietUs = pads_quiet_us();
     if (quietUs < (int64_t)kAutoRebakeMs * kUsPerMs) return;
     const uint32_t now = lv_tick_get();
     for (int t = 0; t < kTracks; ++t) {
@@ -1243,10 +1242,7 @@ void elements_destroy()
     s_libraryAsked = false;
     /* The screen is the player's eyes on the pads and the clock: gone, there is
      * no one to be away, and the engine is told so. */
-    if (s_padSub) {
-        crosspad::getEventBus().unsubscribe(s_padSub);
-        s_padSub = nullptr;
-    }
+    s_lastPadUs = 0;
     if (s_idleSent) {
         s_idleSent = false;
         if (auto* se = engine()) se->idleBaking(false);
