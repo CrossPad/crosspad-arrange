@@ -181,8 +181,11 @@ void tick_cb(lv_timer_t*)
         s_opening = false;
         rebuild_timeline();
         if (seqs_shown()) seqs_show(1);     // picked from the songs: its sequences
-        if (st == crosspad::SongOpState::Failed) {
-            note("Not opened: that song cannot be read, or this one cannot be saved. Is the card in?");
+        /* Not opened, this song stays open and the state is its. */
+        if (se->openError() == crosspad::SongOpenError::OpenNotSaved) {
+            note("Not opened: this song's last changes are not on the card. Open it again to go without them.");
+        } else if (st == crosspad::SongOpState::Failed || se->openError() != crosspad::SongOpenError::None) {
+            note("Not opened: that song cannot be read. Is the card in?");
         }
     }
     show_processing(se);
