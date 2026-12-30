@@ -26,6 +26,7 @@ GPL-3.0-or-later — see [LICENSE](LICENSE).
 
 ## Changelog
 
+- **0.47.0**: says when a song is not saved, and why one did not open
 - **0.46.2**: baking while you are away waits while you play the pads
 - **0.46.1**: SEQS follows a launch at once: only the tiles that changed are redrawn
 - **0.46.0**: `CrossPad --follow` on the computer shows this app where the CrossPad has it, also when it is opened late
