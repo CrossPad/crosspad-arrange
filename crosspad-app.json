@@ -1,7 +1,7 @@
 {
   "name": "Arrange",
   "id": "arrange",
-  "version": "0.46.2",
+  "version": "0.47.0",
   "description": "Four audio tracks of bounced clips on a timeline",
   "category": "music",
   "icon": "arrange.png",
@@ -11,10 +11,11 @@
     "pc"
   ],
   "requires": {
-    "crosspad-core": ">=2.65.0,<3.0.0",
+    "crosspad-core": ">=2.69.0,<3.0.0",
     "crosspad-gui": ">=2.26.0,<3.0.0"
   },
   "changelog": [
+    "0.47.0: Arrange says when a song is not saved: the card does not take the changes, another card is in, or a song's scenes wait in memory -- and when they are on the card again. A song that does not open says why: it cannot be read, or this song's last changes are not on the card (opened once more, it opens without them). The open song picked in the list opens again when the card has another one of its name. A failed merge also names a clip that cannot be read. Requires core 2.69.",
     "0.46.2: baking while you are away waits while you play: with a kit loaded it did not see the pads being hit.",
     "0.46.1: SEQS follows a launch at once. Every change of what plays redrew all sixteen tiles and the keys, a quarter of a second a time while the pads launch sequences; now only the tiles that changed are redrawn.",
     "0.46.0: says where in it the CrossPad is (crosspad-gui twin/place.h), so a computer that follows the CrossPad (CrossPad --follow) and comes late, or missed something, goes to the same page, tool and selection. Nothing changes on the CrossPad; needs crosspad-gui 2.26 and crosspad-core 2.65.",

@@ -152,10 +152,31 @@ static void show_processing(crosspad::ISongEngine* se)
     }
 }
 
+/// Said once each time the card stops taking what the player does, and when it
+/// takes it again.
+static void save_tick(crosspad::ISongEngine* se)
+{
+    using State = crosspad::SongSaveState;
+    static uint32_t song = 0;                  // the one it was said of
+    const State now = se->saveState();
+    if (now == State::Waiting || now == s_saveSaid) return;
+    s_saveSaid = now;
+    const bool same = song == se->openGeneration();
+    song = se->openGeneration();
+    note(nullptr);                             // the same text again is news here
+    if (now == State::Failing) note("Not saved: the card does not take the changes. Trying again.");
+    else if (now == State::OtherSong) note("Not saved: the card has another song of this name. Put this song's card back, or open that one from the songs.");
+    else if (now == State::ScenesNotRead) note("This song's scenes cannot be read yet: what you play now may not be kept.");
+    else if (now == State::ScenesWait) note("Another song's scenes wait for their card. Until it is back they are in memory only.");
+    else if (now == State::LastScenesUp) note("The last song's scenes are still up and you play into them. Put that song's card back with room on it. Switching off loses them.");
+    else if (same) note("Saved: the changes are on the card now.");
+}
+
 void tick_cb(lv_timer_t*)
 {
     auto* se = engine();
     if (!se) return;
+    save_tick(se);
     /* The songs asked for while the card was busy: asked again until it reads them. */
     if (s_songsEntry && s_loading && s_pending == Pending::None && !elements_list_pending()) {
         s_pendingGen = se->listGeneration();
@@ -181,8 +202,11 @@ void tick_cb(lv_timer_t*)
         s_opening = false;
         rebuild_timeline();
         if (seqs_shown()) seqs_show(1);     // picked from the songs: its sequences
-        if (st == crosspad::SongOpState::Failed) {
-            note( "That song could not be read; it is left untouched on the card.");
+        /* Not opened, this song stays open and the state is its. */
+        if (se->openError() == crosspad::SongOpenError::OpenNotSaved) {
+            note("Not opened: this song's last changes are not on the card. Open it again to go without them.");
+        } else if (st == crosspad::SongOpState::Failed || se->openError() != crosspad::SongOpenError::None) {
+            note("Not opened: that song cannot be read. Is the card in?");
         }
     }
     show_processing(se);
@@ -218,7 +242,7 @@ void tick_cb(lv_timer_t*)
             const bool ok = se->editState() == crosspad::SongOpState::Ready;
             rebuild_timeline();
             update_info();
-            if (!ok) note( "Not merged: no card, nothing audible on those tracks, or the card is full.");
+            if (!ok) note( "Not merged: no card or a full one, nothing audible on those tracks, or a clip that cannot be read.");
         }
     }
     if (s_editing && s_editKind == EditKind::ExportWav && se->editState() == crosspad::SongOpState::Busy) {
